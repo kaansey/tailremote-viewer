@@ -10,9 +10,11 @@ Connect to your own TailRemote hosts over Tailscale, without opening a browser.
 
 **Latest downloadable version: v0.7.1 · macOS / Apple Silicon (arm64)**
 
-[**Download for macOS (Apple Silicon)**](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.1/TailRemote-Viewer-0.7.1-macOS-arm64.zip) · [SHA-256 checksum](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.1/TailRemote-Viewer-0.7.1-macOS-arm64.sha256) · [Releases](https://github.com/kaansey/tailremote-viewer/releases) · [Build from source](#build-from-source)
+[**Download DMG for macOS (Apple Silicon)**](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.1/TailRemote-Viewer-0.7.1-macOS-arm64.dmg) · [DMG SHA-256](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.1/TailRemote-Viewer-0.7.1-macOS-arm64.dmg.sha256) · [ZIP alternative](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.1/TailRemote-Viewer-0.7.1-macOS-arm64.zip) · [ZIP SHA-256](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.1/TailRemote-Viewer-0.7.1-macOS-arm64.sha256) · [Releases](https://github.com/kaansey/tailremote-viewer/releases) · [Build from source](#build-from-source)
 
 </div>
+
+> **First launch:** this ad-hoc signed app is not Apple-notarized. Verify the download checksum and review the source; only proceed if you trust it. If macOS blocks an unverified developer, after trying to open the app Apple describes the per-app **System Settings → Privacy & Security → Security → Open Anyway** option. [Apple’s official opening-apps guidance](https://support.apple.com/en-ie/102445). Do not disable Gatekeeper or ignore damage/malware warnings.
 
 ![TailRemote Viewer with example devices](docs/screenshot.png)
 
@@ -43,12 +45,12 @@ See [CHANGELOG.md](CHANGELOG.md) for release history, benchmark results and test
 
 **Requirements:** an Apple Silicon Mac (macOS 14 or newer), Tailscale on your Mac, and a reachable [TailRemote](https://github.com/LewisOrton/tailremote) host. The viewer was tested against TailRemote v2.4.0; other hosts and versions may vary. Intel Macs are not included in this release.
 
-1. Download the [Apple Silicon ZIP](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.1/TailRemote-Viewer-0.7.1-macOS-arm64.zip) from this repository's release.
-2. Extract it and drag **TailRemote Viewer.app** into Applications (or your preferred local folder).
-3. Open it. On a first launch, the device library is empty.
+1. Download the [Apple Silicon DMG](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.1/TailRemote-Viewer-0.7.1-macOS-arm64.dmg) and open the disk image.
+2. Drag **TailRemote Viewer** onto the **Applications** folder shortcut, then eject the disk image. If using the ZIP instead, extract it and copy the app to Applications.
+3. Open the installed app from Applications. See the first-launch guidance above and the DMG’s START HERE instructions. On a first launch, the device library is empty.
 4. Paste the host's private HTTPS Tailscale address, for example `https://workstation.example.ts.net:7443`.
 
-**Signing:** the downloadable build is ad-hoc signed, not Developer ID signed or notarized by Apple. macOS may decline to open the download. If so, review the matching source tag and consider [building it locally](#build-from-source). See [Apple's advice on opening apps safely](https://support.apple.com/en-ie/102445). Do not disable Gatekeeper or remove your Mac's security protections. The released SHA-256 checksum lets you verify download integrity, not the publisher's identity.
+**Signing:** the DMG and ZIP contain the identical ad-hoc signed app; neither is Apple-notarized. A checksum detects download corruption or changes, not publisher identity. If you prefer not to make a per-app exception, review and [build from source](#build-from-source).
 
 ## Quick start
 
@@ -59,7 +61,13 @@ See [CHANGELOG.md](CHANGELOG.md) for release history, benchmark results and test
 
 ### Controls and limitations
 
-Focused mouse and keyboard forwarding needs no device-control grant. Global Command–Tab capture is optional: configure **Settings → Capture ⌘Tab** and approve the app in macOS Privacy & Security → Device Control and Data Access (Accessibility on older macOS). If unavailable, normal focused input and **Send App Switch to Remote** still work. macOS may require new approval after an ad-hoc signed update.
+Focused mouse and keyboard forwarding needs no device-control grant. Global Command–Tab capture is optional.
+
+1. In a viewer session, open the settings gear and choose **Set Up ⌘Tab Capture in System Settings…** if shown.
+2. In macOS **Privacy & Security → Device Control and Data Access** (Accessibility on older macOS), find **TailRemote Viewer**, not the separate TailRemote host. If Viewer is missing, use **+** and select the installed `TailRemote Viewer.app` (normally in Applications); turn its switch on. Approve only if you want the optional global shortcut.
+3. Return to the viewer settings gear and enable **Capture ⌘Tab**. If the OS asks to restart the app, follow that prompt.
+
+An ad-hoc signed update may need a fresh grant or removal/re-addition of the exact updated Viewer entry. If you skip this, ordinary Control and **Send App Switch to Remote (no permission needed)** still work.
 
 File/folder sending is Mac-to-host only; nested folders and empty directories are retained. Hidden descendants, symlinks and special entries are excluded. Cancel stops further sends; accepted files may remain. Remote audio, clipboard sync, reverse downloads and live monitor switching are not implemented. Multi-host windows have passed synthetic tests, not simultaneous live physical-host testing.
 

@@ -6,9 +6,24 @@ Every published app update must keep this README's **Latest downloadable version
 
 1. Bump the bundle version and document user-visible changes and any testing limits.
 2. Build from the release source, run the regression fixtures, and verify the app signature and archive contents.
-3. Produce the versioned Apple Silicon ZIP and SHA-256 checksum. Publish the release from the matching source tag.
+3. Produce the versioned Apple Silicon ZIP and SHA-256 checksum, then package that exact ZIP as a drag-to-Applications DMG and its own checksum. Publish all versioned assets from the matching source tag.
 4. Verify the public download URL and checksum, then confirm the README points to the exact latest available asset.
 
-Build from a clean checkout of the intended release commit. Keep production bundle identity and the public default of view-only sessions. Publish only source, sanitized assets and the versioned signed ZIP/checksum. Do not include real devices, private endpoints, preferences, or test logs.
+Build from a clean checkout of the intended release commit. Keep production bundle identity and the public default of view-only sessions. Publish only source, sanitized assets and the versioned ZIP and DMG checksums. Do not include real devices, private endpoints, preferences, or test logs.
+
+## Build the DMG installer
+
+From this checkout, supply the already verified release ZIP and its matching published SHA-256 file. This packages the original app without rebuilding or re-signing it.
+
+```sh
+bash Packaging/build-dmg.sh \
+  /path/to/TailRemote-Viewer-0.7.1-macOS-arm64.zip \
+  /path/to/TailRemote-Viewer-0.7.1-macOS-arm64.sha256 \
+  /path/to/output
+```
+
+Requirements: macOS, Apple Command Line Tools (Swift), Python 3.9+, and network access to PyPI. The script creates an isolated temporary virtual environment and installs hash-pinned build-only dependencies; no background service or global tool installation. It verifies the ZIP checksum and signature, creates a Finder layout with the Applications shortcut and START HERE instructions, mounts read-only, verifies the application file bytes, modes, symlinks, signature and Finder icon positions, and generates the DMG checksum. It does not install or run the viewer or modify Gatekeeper. DMG filesystem metadata (timestamps, identifiers) can make archive bytes differ when repackaging; the app payload must match exactly.
+
+For a packaging-only addition to an existing release, preserve its tag and prior assets. The v0.7.1 DMG packaging source is in main after the original release tag; the app itself is still from the original tag and ZIP. Publish the new DMG and `.dmg.sha256`, verify both by anonymous HTTPS download, and update the README only after the assets are available.
 
 See [CHANGELOG.md](CHANGELOG.md) for release behavior, benchmark results and limitations.

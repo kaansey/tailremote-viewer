@@ -2,6 +2,7 @@
 
 ## v0.7.1
 
+- **Installer packaging:** added a standard drag-to-Applications macOS disk image and separate SHA-256 checksum, using the same byte-identical app and ad-hoc signature as the existing v0.7.1 ZIP. Includes first-launch guidance; no application code/version or permission changes. The ZIP remains available.
 - Optional **Start sessions with Control on** setting. Fresh installs remain view-only by default. When enabled explicitly, a deliberately opened, foreground session arms after the first video presentation and ready input acknowledgment. Returning to an existing window never re-arms it.
 - Reduce input backpressure by coalescing stale movement and combining compatible scroll deltas; preserve ordered click/key edges, scroll distance and focus isolation.
 - Synthetic frozen-channel tests reduced admitted drag payload for 1,000 moves from 10,022 bytes to 32 bytes and scroll payload from 15,001 bytes to 15 bytes. These are queue-pressure tests, not predictions of real network latency.
