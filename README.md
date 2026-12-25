@@ -8,6 +8,8 @@
 
 Connect to your own TailRemote hosts over Tailscale, without opening a browser.
 
+**Latest downloadable version: v0.7.0 · macOS / Apple Silicon (arm64)**
+
 [**Download for macOS (Apple Silicon)**](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.0/TailRemote-Viewer-0.7.0-macOS-arm64.zip) · [Releases](https://github.com/kaansey/tailremote-viewer/releases) · [Build from source](#build-from-source)
 
 </div>
@@ -37,6 +39,14 @@ Connect to your own TailRemote hosts over Tailscale, without opening a browser.
 - Performance details with codec, latency and decoded/displayed frame rates.
 - A separate native session window for each distinct saved host, a persistent Devices hub, and one focused, explicitly armed window permitted to send input at a time. Close one session without disconnecting the others.
 - Compact/native control indicators, a full-screen button and a settings menu.
+
+## What's new in v0.7.0
+
+- Keep distinct remote devices open in independent native windows, with a persistent Devices hub.
+- Focus and explicit Control On status prevent input from leaking between sessions.
+- Polished toolbar with visible connection/control status, fullscreen, settings and file sending.
+- Includes prior native file/folder upload and shortcut permission improvements.
+- Multi-host behavior has been tested with synthetic sessions; simultaneous live host operation is not yet verified.
 
 ## Installation
 
@@ -109,6 +119,15 @@ Offline regression fixtures cover packet routing, focus isolation, independent s
 - No telemetry service or cloud account is introduced by this viewer.
 
 This is a prototype; test with non-sensitive sessions before depending on it. If you discover a security issue, report it privately to the maintainer; do not include sensitive session details or credentials in a public issue.
+
+## Release checklist
+
+Every published app update must keep this README's **Latest downloadable version**, version-specific download links and changelog in sync with the actual available release.
+
+1. Bump the bundle version and document user-visible changes and any testing limits.
+2. Build from the release source, run the regression fixtures, and verify the app signature and archive contents.
+3. Produce the versioned Apple Silicon ZIP and SHA-256 checksum. Publish the release from the matching source tag.
+4. Verify the public download URL and checksum, then confirm the README points to the exact latest available asset.
 
 ## Credits and license
 

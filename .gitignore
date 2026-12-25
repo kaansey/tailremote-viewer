@@ -1,0 +1,23 @@
+.DS_Store
+*.app/
+*.dmg
+*.zip
+*.log
+*.err
+*.ips
+*.dSYM/
+.build/
+.build-*/
+dist/
+Vendor/
+upstream/
+# Never commit developer test recordings, app bundles, signing materials, or private device settings.
+*.p12
+*.pfx
+*.key
+*.mobileprovision
+*.provisionprofile
+devices.json
+Tests/*
+!Tests/check.sh
+!Tests/preferences.sh
