@@ -3,6 +3,7 @@ import SwiftUI
 
 @MainActor final class Dashboard: ObservableObject {
     @Published var library = Library()
+    @Published var startSessionsWithControl = false
     @Published var openSessions:[String:SessionPhase] = [:]
     @Published var sessionErrors:[String:String] = [:]
     var disconnect: ((Device)->Void)?
@@ -338,10 +339,10 @@ struct Home: View {
                     .font(.callout).fixedSize(horizontal:false,vertical:true)
             }
             HStack(spacing:12) {
-                Image(systemName:phase == nil ? "eye" : "rectangle.on.rectangle").foregroundStyle(.secondary).accessibilityHidden(true)
+                Image(systemName:phase == nil ? (model.startSessionsWithControl ? "cursorarrow.rays" : "eye") : "rectangle.on.rectangle").foregroundStyle(.secondary).accessibilityHidden(true)
                 VStack(alignment:.leading,spacing:2) {
-                    Text(phase == nil ? "View only at first" : "Independent session").font(.system(size:13,weight:.semibold))
-                    Text(phase == nil ? "Enable Control inside the session." : "Control follows the focused, armed window.").font(.caption).foregroundStyle(.secondary)
+                    Text(phase == nil ? (model.startSessionsWithControl ? "Control on when ready" : "View only at first") : "Independent session").font(.system(size:13,weight:.semibold))
+                    Text(phase == nil ? (model.startSessionsWithControl ? "Only if this session remains focused." : "Enable Control inside the session.") : "Control follows the focused, armed window.").font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer(minLength:4)
                 if phase != nil && phase != .disconnecting {

@@ -34,6 +34,7 @@ extension App {
         first.status.stringValue = "Connected · View only"; second.status.stringValue = "Connected · View only"
         first.control.isEnabled = true; second.control.isEnabled = true
         precondition(dashboard.phase(a) == .connected && dashboard.phase(b) == .connected)
+        testInitialControl(first:first,second:second)
         first.setDevicePreference("showStats",false); second.setDevicePreference("showStats",true)
         first.setDevicePreference("editingKeys",true); second.setDevicePreference("editingKeys",false)
         first.setDevicePreference("captureTabs",true); second.setDevicePreference("captureTabs",false)

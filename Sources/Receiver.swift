@@ -81,6 +81,9 @@ final class Receiver: NSObject, RTCPeerConnectionDelegate, RTCDataChannelDelegat
     var id: String?
     var onFailure: ((String) -> Void)?
     var onCursor: ((Bool?,String?) -> Void)?
+    var onInputDrain: (() -> Void)?
+    private let inputDrainLock = NSLock()
+    private var inputDrainScheduled = false
     var inputCount = 0
     var ready: Bool { input?.readyState == .open }
     var state: RTCPeerConnectionState { pc.connectionState }
@@ -153,6 +156,7 @@ final class Receiver: NSObject, RTCPeerConnectionDelegate, RTCDataChannelDelegat
         lossy.isOrdered = false
         lossy.maxRetransmits = 0
         mouse = peer.dataChannel(forLabel: "mouse", configuration: lossy)
+        mouse?.delegate = self
         let offer = try await peer.offer(for: constraints)
         guard !closed else { return }
         try await peer.setLocalDescription(offer)
@@ -177,10 +181,15 @@ final class Receiver: NSObject, RTCPeerConnectionDelegate, RTCDataChannelDelegat
         return input?.sendData(RTCDataBuffer(data: Data(message.utf8), isBinary: false)) == true
     }
 
+    func continuousWritable(_ hover:Bool) -> Bool {
+        guard !closed, ready, let input, input.bufferedAmount == 0 else { return false }
+        if hover, let mouse, mouse.readyState == .open { return mouse.bufferedAmount == 0 }
+        return true
+    }
+
     func send(_ bytes: Data, hover: Bool) -> Bool {
         guard !closed, ready else { return false }
         let channel = hover && mouse?.readyState == .open ? mouse : input
-        if hover && (channel?.bufferedAmount ?? 0) > 1024 { return true }
         let sent = channel?.sendData(RTCDataBuffer(data: bytes, isBinary: true)) == true
         if sent { inputCount += 1 }
         return sent
@@ -200,6 +209,8 @@ final class Receiver: NSObject, RTCPeerConnectionDelegate, RTCDataChannelDelegat
         track?.remove(sink)
         track = nil
         input?.delegate = nil
+        mouse?.delegate = nil
+        onInputDrain = nil
         input?.close()
         mouse?.close()
         pc?.delegate = nil
@@ -243,8 +254,30 @@ final class Receiver: NSObject, RTCPeerConnectionDelegate, RTCDataChannelDelegat
         }
     }
     func dataChannelDidChangeState(_ channel: RTCDataChannel) {
-        if channel.readyState == .closed {
-            DispatchQueue.main.async { [weak self] in self?.onFailure?("Input channel closed") }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, !self.closed else { return }
+            if channel === self.input && channel.readyState == .closed {
+                self.onFailure?("Input channel closed")
+            } else if channel === self.mouse || channel === self.input {
+                // Optional mouse channel closure falls back to reliable input.
+                self.onInputDrain?()
+            }
+        }
+    }
+    func dataChannel(_ channel: RTCDataChannel, didChangeBufferedAmount amount: UInt64) {
+        // Keep callback delivery itself bounded while the signaling thread
+        // drains many packets. The UI thread checks current channel state.
+        let schedule = inputDrainLock.withLock {
+            guard !inputDrainScheduled else { return false }
+            inputDrainScheduled = true
+            return true
+        }
+        guard schedule else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.inputDrainLock.withLock { self.inputDrainScheduled = false }
+            guard !self.closed else { return }
+            self.onInputDrain?()
         }
     }
     func dataChannel(_ channel: RTCDataChannel, didReceiveMessageWith buffer: RTCDataBuffer) {

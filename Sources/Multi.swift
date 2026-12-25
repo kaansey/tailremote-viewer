@@ -72,7 +72,7 @@ extension App {
     func releaseOthers(except owner:App?) {
         let root = coordinator
         for client in [root] + Array(root.children.values) where client !== owner {
-            if client.screen.input.enabled || client.control.state == .on { client.disarm() }
+            if client.screen.input.enabled || client.control.state == .on || client.initialControl.pending { client.disarm() }
         }
     }
     func publish(_ phase:SessionPhase) {

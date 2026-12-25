@@ -123,10 +123,15 @@ extension App {
             }
         }
         menu.addItem(.separator())
+        menu.addItem(.sectionHeader(title:"New connections · All devices"))
+        toggle(Self.initialControlMenuTitle,startsWithControl,#selector(toggleStartControl))
+        menu.addItem(withTitle:"Only when the new session is ready and remains focused",action:nil,keyEquivalent:"").isEnabled = false
+        menu.addItem(.separator())
         menu.addItem(withTitle:"Release control     ⌃⌥Esc",action:nil,keyEquivalent:"").isEnabled = false
         return menu
     }
     @objc func openSettings() {
+        initialControl.cancel()
         sendSwitchAfterMenu = false
         let armed = screen.input.enabled
         if armed {

@@ -304,11 +304,14 @@ extension App {
             menu.performActionForItem(at:5)
             menu.performActionForItem(at:menu.indexOfItem(withTitle:"Alt+Tab"))
             preferences.set(true,forKey:"captureTabs")
-            print("PASS saved settings in isolated test profile")
+            setStartControl(true)
+            precondition(settingsMenu().item(withTitle:Self.initialControlMenuTitle)?.state == .on)
+            print("PASS saved settings including initial Control opt-in in isolated test profile")
         } else {
             precondition(!details && editingKeys && captureTabs && tabMode(deviceKey) == "alt")
             precondition(settingsMenu().item(withTitle:"Alt+Tab")?.state == .on)
-            print("PASS restored stats, editing, capture and device preference on relaunch")
+            precondition(startsWithControl && settingsMenu().item(withTitle:Self.initialControlMenuTitle)?.state == .on)
+            print("PASS restored stats, editing, capture, device preference and initial Control opt-in on relaunch")
             preferences.removePersistentDomain(forName:testSuite)
         }
         let parent = win.contentView!

@@ -30,6 +30,7 @@ import SwiftUI
                 self.openDevice(device)
             } else { self.toggle() }
         }
+        dashboard.startSessionsWithControl = startsWithControl
         if isChildSession { showWelcome(false); return }
         dashboard.disconnect = { [weak self] device in
             if let key = sessionHost(device) { self?.children[key]?.closeChild() }
@@ -48,6 +49,7 @@ import SwiftUI
     }
     lazy var testSuite = "local.tailremote.test." + (args.compactMap { UUID(uuidString:$0) }.first ?? UUID()).uuidString
     lazy var preferences = args.contains("--multi-proof") || args.contains("--fixture") || args.contains("--setup-test") ? UserDefaults(suiteName:testSuite)! : UserDefaults.standard
+    var initialControl = InitialControlRequest()
     let tabCapture = TabCapture()
     var tabCaptureIssue = false
     var sendSwitchAfterMenu = false
@@ -275,6 +277,13 @@ import SwiftUI
     }
 
     func routeKey(_ e:NSEvent) -> NSEvent? {
+        // Release is also available while the one-shot initial request waits
+        // for its first frame, without forwarding any input to the host.
+        if initialControl.pending && e.type == .keyDown && e.keyCode == 53 &&
+           e.modifierFlags.intersection([.command,.option,.control,.shift]) == [.control,.option] {
+            disarm()
+            return nil
+        }
         guard screen.input.enabled else { return e }
         if e.type == .keyDown {
             let flags = e.modifierFlags.intersection([.command,.option,.control,.shift])
@@ -297,7 +306,8 @@ import SwiftUI
     }
 
     @objc func arm() {
-        guard !smoke, focusedForInput, control.state == .on, peer?.ready == true, screen.presented > 0 else { disarm(); return }
+        guard !smoke, focusedForInput, readySent, control.state == .on, peer?.ready == true, screen.presented > 0 else { disarm(); return }
+        initialControl.cancel()
         coordinator.releaseOthers(except:self)
         win.makeFirstResponder(screen)
         enableFocusedInput { tabCapture.start() }
@@ -324,6 +334,7 @@ import SwiftUI
         control.toolTip = armed ? "Control is active in this window. Press ⌃⌥Esc to release." : "Enable remote keyboard and pointer while focused."
     }
     func disarm() {
+        initialControl.cancel()
         tabCapture.stop()
         screen.input.releaseAll()
         screen.input.enabled = false
@@ -332,6 +343,7 @@ import SwiftUI
         win.invalidateCursorRects(for:screen)
         win.title = caption
     }
+    func windowWillBeginSheet(_ notification:Notification) { disarm() }
     func windowDidEndSheet(_ notification:Notification) { refreshTransferButton() }
     func windowDidResignKey(_ notification: Notification) { disarm() }
     func windowDidBecomeKey(_ notification:Notification) { coordinator.releaseOthers(except:self) }
@@ -371,6 +383,11 @@ import SwiftUI
     @objc func toggle() {
         if peer != nil { stop(smoke ? "Read-only test finished" : "Disconnected"); return }
         guard var device = dashboard.current, !dashboard.closing else { return }
+        // Only a deliberate opening via the Devices hub is eligible. A smoke
+        // test, background task, return to an existing window or old session
+        // can never request initial control.
+        initialControl.begin(optedIn:startsWithControl,
+                             deliberateConnect:multiEnabled && isChildSession && !smoke)
         if smoke {
             device.codec = args.contains("--h264") ? "H264" : "H265"
             device.size = StreamSize.allCases.first(where: { args.contains("--" + $0.rawValue) }) ?? .native
@@ -397,7 +414,7 @@ import SwiftUI
         start = CACurrentMediaTime()
         decodedWindow = RateWindow()
         shownWindow = RateWindow()
-        print("Opening \(device.codec), view only")
+        print("Opening \(device.codec), initially view only")
         screen.onFirst = { [weak self,weak r] in
             guard let self, let r, self.peer === r else { return }
             print("Metal first presentation \(Int(self.screen.pixels.width))x\(Int(self.screen.pixels.height)) after \(Int(1000*(CACurrentMediaTime()-self.start))) ms from Connect")
@@ -417,6 +434,11 @@ import SwiftUI
         }
         if !smoke {
             screen.input.send = { [weak r] in r?.send($0,hover:$1) == true }
+            screen.input.continuousWritable = { [weak r] in r?.continuousWritable($0) == true }
+            r.onInputDrain = { [weak self,weak r] in
+                guard let self, let r, self.peer === r else { return }
+                self.screen.input.drainPending()
+            }
             screen.input.failure = { [weak r] in DispatchQueue.main.async { r?.onFailure?("Input delivery failed") } }
         }
         pending = Task { [self] in
@@ -436,10 +458,14 @@ import SwiftUI
     }
 
     func ack(_ r:Receiver) {
+        guard peer === r else { return }
         if !readySent && screen.presented > 0 && r.ready {
             readySent = r.control("video-ready")
             control.isEnabled = !smoke && readySent
-            if readySent { publish(.connected); statusDot.phase = .connected }
+            if readySent {
+                publish(.connected); statusDot.phase = .connected
+                applyInitialControl(connected:true,focused:focusedForInput) { arm() }
+            }
             refreshTransferButton()
         }
     }
@@ -498,6 +524,7 @@ import SwiftUI
         disarm()
         peer = nil
         screen.input.send = nil
+        screen.input.continuousWritable = nil
         screen.clear()
         dashboard.closing = true
         dashboard.error = message == "Disconnected" ? "" : message

@@ -29,8 +29,35 @@ final class Input {
     static let pairs: [(UInt16,UInt16,NSEvent.ModifierFlags)] = [
         (56,60,.shift),(59,62,.control),(58,61,.option),(55,54,.command)
     ]
-    var enabled = false
-    var send: ((Data,Bool)->Bool)?
+    var enabled = false {
+        willSet { if enabled && !newValue { releaseAll() } }
+        didSet { if !enabled { cancelPending(); hoverSinceBarrier = false } }
+    }
+    var send: ((Data,Bool)->Bool)? {
+        didSet {
+            if send == nil {
+                cancelPending(); hoverSinceBarrier = false
+                pendingCommand = nil; switching = false; caps = 0
+                keysDown.removeAll(); buttons.removeAll()
+            }
+        }
+    }
+    // Continuous motion waits for the selected channel to drain. Edges remain
+    // reliable and ordered even when this closure reports backpressure.
+    var continuousWritable: ((Bool)->Bool)?
+    private enum Pending {
+        case motion(XY, UInt8, Bool, Bool) // coordinates, modifiers, drag, reliable settle
+        case wheel(XY, UInt8, Double, Double)
+    }
+    private var pending: Pending?
+    private var drainRetry: DispatchWorkItem?
+    private var drainGeneration: UInt64 = 0
+    private var settleGeneration: UInt64 = 0
+    private var hoverSinceBarrier = false
+    private var hoverModifiers: UInt8 = 0
+    // The host clamps each wheel message to ±10000. Flush before crossing its
+    // limit so coalescing never silently clips a long scroll.
+    private static let wheelLimit: Double = 10000
     var failure: (() -> Void)?
     private(set) var keysDown: [UInt16] = []
     private(set) var buttons = Set<UInt8>()
@@ -52,11 +79,13 @@ final class Input {
     }
     func key(_ id: UInt16, down: Bool, repeated: Bool = false) {
         guard enabled, let code = Self.keys[id] else { return }
+        if down && keysDown.contains(id) && !repeated { return }
+        if !down && !keysDown.contains(id) { return }
+        // A non-coordinate key packet must not overtake queued motion or wheel.
+        barrier(sendHover: true)
         if down {
-            if keysDown.contains(id) { if !repeated { return } }
-            else { keysDown.append(id) }
-        } else {
-            guard let index = keysDown.firstIndex(of:id) else { return }
+            if !keysDown.contains(id) { keysDown.append(id) }
+        } else if let index = keysDown.firstIndex(of:id) {
             keysDown.remove(at:index)
         }
         var packet = Data([down ? 5 : 6,mask,repeated ? 1 : 0,UInt8(code.utf8.count)])
@@ -123,8 +152,8 @@ final class Input {
             }
         }
     }
-    private func move(_ op:UInt8, _ button:UInt8, _ xy:XY, hover:Bool) {
-        var data = Data([op,mask])
+    private func move(_ op:UInt8, _ button:UInt8, _ xy:XY, hover:Bool, modifiers:UInt8) {
+        var data = Data([op,modifiers])
         if op != 1 { data.append(button) }
         data.little(xy.0); data.little(xy.1)
         seq &+= 1
@@ -132,34 +161,154 @@ final class Input {
         data.little(seq)
         emit(data,hover:hover)
     }
-    func pointer(_ op:UInt8, _ xy:XY, button:UInt8 = 0) {
-        guard enabled else { return }
-        if op == 2 { flushCommand() }
-        if op == 3 && buttons.remove(button) == nil { return }
-        if op == 2 { buttons.insert(button) }
-        last = xy
-        settle?.cancel()
-        let hover = op == 1 && buttons.isEmpty
-        move(op,button,xy,hover:hover)
-        if hover {
-            let item = DispatchWorkItem { [weak self] in self?.move(1,0,xy,hover:false) }
-            settle = item
-            DispatchQueue.main.asyncAfter(deadline:.now()+0.035,execute:item)
+
+    private func wheel(_ xy:XY, _ mods:UInt8, _ dx:Double, _ dy:Double) {
+        if dx != 0 || dy != 0 {
+            var data = Data([4,mods,3])
+            data.little(xy.0); data.little(xy.1)
+            data.little(Float(dx).bitPattern); data.little(Float(dy).bitPattern)
+            emit(data)
+        }
+        hoverSinceBarrier = false
+    }
+    private func clearRetry() {
+        drainGeneration &+= 1
+        drainRetry?.cancel(); drainRetry = nil
+    }
+    private func cancelSettle() {
+        settleGeneration &+= 1
+        settle?.cancel(); settle = nil
+    }
+    private func cancelPending() {
+        clearRetry(); cancelSettle()
+        pending = nil
+    }
+    private func retryDrain() {
+        guard enabled, pending != nil, drainRetry == nil else { return }
+        drainGeneration &+= 1
+        let generation = drainGeneration
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.drainGeneration == generation else { return }
+            self.drainRetry = nil
+            self.drainPending()
+        }
+        drainRetry = work
+        // Fallback for SDK versions where a buffer-low notification is
+        // delayed or the optional mouse channel closes without one.
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.016,execute:work)
+    }
+    func drainPending() {
+        guard enabled, let p = pending else { return }
+        let hover:Bool
+        switch p {
+        case let .motion(_,_,drag,settled): hover = !drag && !settled
+        case .wheel: hover = false
+        }
+        guard continuousWritable?(hover) ?? true else { retryDrain(); return }
+        pending = nil; clearRetry()
+        switch p {
+        case let .motion(xy,mods,_,_):
+            move(1,0,xy,hover:hover,modifiers:mods)
+            if !hover { hoverSinceBarrier = false }
+        case let .wheel(xy,mods,dx,dy): wheel(xy,mods,dx,dy)
         }
     }
+    // Buttons and wheel carry absolute coordinates, so stale hover can be
+    // discarded there. A key doesn't: send the last hover reliably first.
+    // Drags and wheel distance must precede every reliable edge.
+    private func barrier(sendHover:Bool) {
+        cancelSettle(); clearRetry()
+        let p = pending
+        pending = nil
+        if let p {
+            switch p {
+            case let .motion(xy,mods,drag,_):
+                if drag || sendHover {
+                    move(1,0,xy,hover:false,modifiers:mods)
+                    hoverSinceBarrier = false
+                }
+            case let .wheel(xy,mods,dx,dy): wheel(xy,mods,dx,dy)
+            }
+        }
+        if sendHover && hoverSinceBarrier {
+            move(1,0,last,hover:false,modifiers:hoverModifiers)
+        }
+        hoverSinceBarrier = false
+    }
+    func pointer(_ op:UInt8, _ xy:XY, button:UInt8 = 0) {
+        guard enabled, [1,2,3].contains(op) else { return }
+        if op == 1 {
+            // Moving after a pending wheel is a semantic ordering boundary.
+            // Avoid an unbounded queue of old moves, but preserve scroll.
+            if case .wheel? = pending { barrier(sendHover:false) }
+            let drag = !buttons.isEmpty
+            if !drag {
+                hoverSinceBarrier = true; hoverModifiers = mask
+            }
+            last = xy
+            cancelSettle()
+            pending = .motion(xy,mask,drag,false)
+            drainPending()
+            if !drag {
+                settleGeneration &+= 1
+                let generation = settleGeneration
+                let mods = mask
+                let work = DispatchWorkItem { [weak self] in
+                    guard let self, self.enabled, self.settleGeneration == generation,
+                          self.buttons.isEmpty, self.last == xy,
+                          self.hoverSinceBarrier else { return }
+                    self.settle = nil
+                    // Final hover position travels reliably, but never queues
+                    // behind a congested reliable channel.
+                    self.pending = .motion(xy,mods,false,true)
+                    self.drainPending()
+                }
+                settle = work
+                DispatchQueue.main.asyncAfter(deadline:.now()+0.035,execute:work)
+            }
+            return
+        }
+        if op == 2 { flushCommand() }
+        if op == 3 && !buttons.contains(button) { return }
+        barrier(sendHover:false)
+        if op == 2 { buttons.insert(button) }
+        else { buttons.remove(button) }
+        last = xy
+        move(op,button,xy,hover:false,modifiers:mask)
+    }
     func scroll(_ xy:XY,_ dx:Float,_ dy:Float) {
-        settle?.cancel()
-        var data = Data([4,mask,3])
-        data.little(xy.0); data.little(xy.1)
-        data.little(dx.bitPattern); data.little(dy.bitPattern)
-        emit(data)
+        guard enabled, dx.isFinite, dy.isFinite else { return }
+        // Preserve the host’s existing per-event clamp; aggregates are flushed before it.
+        let dx = max(-Float(Self.wheelLimit),min(Float(Self.wheelLimit),dx))
+        let dy = max(-Float(Self.wheelLimit),min(Float(Self.wheelLimit),dy))
+        guard dx != 0 || dy != 0 else { return }
+        // Cancel a hover settle before any wheel. Wheel packets already carry
+        // precise coordinates, so they don't need a redundant hover packet.
+        cancelSettle()
+        if case let .wheel(at,mods,x,y)? = pending, at == xy, mods == mask {
+            let a=x+Double(dx), b=y+Double(dy)
+            if abs(a) <= Self.wheelLimit && abs(b) <= Self.wheelLimit {
+                pending = .wheel(xy,mods,a,b)
+                drainPending()
+                return
+            }
+        }
+        barrier(sendHover:false)
+        last = xy
+        pending = .wheel(xy,mask,Double(dx),Double(dy))
+        drainPending()
     }
     func releaseAll() {
         pendingCommand = nil
         switching = false
-        settle?.cancel()
-        for b in buttons { pointer(3,last,button:b) }
-        for id in keysDown.reversed() { key(id,down:false) }
+        if enabled {
+            // Flush continuous reliable input first, then release every edge.
+            barrier(sendHover:false)
+            for b in Array(buttons) { pointer(3,last,button:b) }
+            for id in Array(keysDown.reversed()) { key(id,down:false) }
+        }
+        cancelPending()
+        hoverSinceBarrier = false
         caps = 0
         buttons.removeAll()
         keysDown.removeAll()
