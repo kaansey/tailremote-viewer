@@ -8,9 +8,9 @@
 
 Connect to your own TailRemote hosts over Tailscale, without opening a browser.
 
-**Latest downloadable version: v0.7.2 · macOS / Apple Silicon (arm64)**
+**Latest downloadable version: v0.7.3 · macOS / Apple Silicon (arm64)**
 
-[**Download DMG for macOS (Apple Silicon)**](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.2/TailRemote-Viewer-0.7.2-macOS-arm64.dmg) · [DMG SHA-256](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.2/TailRemote-Viewer-0.7.2-macOS-arm64.dmg.sha256) · [ZIP alternative](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.2/TailRemote-Viewer-0.7.2-macOS-arm64.zip) · [ZIP SHA-256](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.2/TailRemote-Viewer-0.7.2-macOS-arm64.sha256) · [Releases](https://github.com/kaansey/tailremote-viewer/releases) · [Build from source](#build-from-source)
+[**Download DMG for macOS (Apple Silicon)**](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.3/TailRemote-Viewer-0.7.3-macOS-arm64.dmg) · [DMG SHA-256](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.3/TailRemote-Viewer-0.7.3-macOS-arm64.dmg.sha256) · [ZIP alternative](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.3/TailRemote-Viewer-0.7.3-macOS-arm64.zip) · [ZIP SHA-256](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.3/TailRemote-Viewer-0.7.3-macOS-arm64.sha256) · [Releases](https://github.com/kaansey/tailremote-viewer/releases) · [Build from source](#build-from-source)
 
 </div>
 
@@ -24,6 +24,8 @@ Connect to your own TailRemote hosts over Tailscale, without opening a browser.
 
 ![Devices hub](docs/devices.png)
 
+![Add Device discovery, synthetic results only](docs/add-device.png)
+
 ![Compact control toolbar in light mode](docs/compact-light.png)
 
 ![Optional Command–Tab permission guide](docs/cmdtab-guide.png)
@@ -35,6 +37,7 @@ Connect to your own TailRemote hosts over Tailscale, without opening a browser.
 ## Features
 
 - Native SwiftUI/AppKit interface, saved devices and independent windows for different remote hosts.
+- Add Device discovers nearby TailRemote advertisements and same-tailnet peers of known hosts; verifies service identity, name, OS and reachability before presenting an Add action. Manual entry remains available.
 - WebRTC HEVC/H.264 video, hardware decoding on supported streams, Metal rendering and per-device stream settings.
 - Keyboard/mouse control with focus isolation; optional **Start sessions with Control on** (off by default).
 - Guided, optional Command–Tab capture with permission status, a permission-free menu command, and input-backpressure handling.
@@ -50,12 +53,18 @@ See [CHANGELOG.md](CHANGELOG.md) for release history, benchmark results and test
 
 **Requirements:** an Apple Silicon Mac (macOS 14 or newer), Tailscale on your Mac, and a reachable [TailRemote](https://github.com/LewisOrton/tailremote) host. The viewer was tested against TailRemote v2.4.0; other hosts and versions may vary. Intel Macs are not included in this release.
 
-1. Download the [Apple Silicon DMG](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.2/TailRemote-Viewer-0.7.2-macOS-arm64.dmg) and open the disk image.
+1. Download the [Apple Silicon DMG](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.3/TailRemote-Viewer-0.7.3-macOS-arm64.dmg) and open the disk image.
 2. Drag **TailRemote Viewer** onto the **Applications** folder shortcut, then eject the disk image. If using the ZIP instead, extract it and copy the app to Applications.
 3. Open the installed app from Applications. See the first-launch guidance above and the DMG’s START HERE instructions. On a first launch, the device library is empty.
-4. Paste the host's private HTTPS Tailscale address, for example `https://workstation.example.ts.net:7443`.
+4. Choose **Add device → Find devices** on first launch, or select **Add device** in the sidebar. If a host is not listed, check one known private HTTPS address (for example `https://workstation.example.ts.net:7443`) or add it manually.
 
 **Signing:** the DMG and ZIP contain the identical ad-hoc signed app; neither is Apple-notarized. A checksum detects download corruption or changes, not publisher identity. If you prefer not to make a per-app exception, review and [build from source](#build-from-source).
+
+## Discover computers
+
+With Tailscale connected, choose **Add device**. A first-launch search starts only after clicking **Find devices**; the sidebar Add Device button begins a user-requested search. The picker browses nearby `_tailremote._tcp` Bonjour advertisements and checks a bounded set of saved hosts and their reported peers. Verified online devices display their metadata name and operating system. Previously saved entries are marked **Saved**; choosing **Add** stores the selected connection, but does not open a remote session or enable Control.
+
+If no saved host establishes a tailnet, review an unverified nearby advertisement or type a known private HTTPS address. Confirm **Check private HTTPS address** before the viewer fetches metadata from that host or looks for its same-tailnet peers. The viewer will not accept ordinary LAN HTTP URLs, public addresses or unrelated peer suffixes. You can always add a known address manually, even if the device is offline. If Local Network permission is unavailable, the saved/typed HTTPS path still works. Discovery is not a full inventory of every Tailscale device; a host must run a reachable TailRemote service.
 
 ## Quick start
 
@@ -84,7 +93,7 @@ Use the speaker button to request sound from the connected host. Every new conne
 
 ## Build from source
 
-The source for this release, including build scripts, is the [matching source tag](https://github.com/kaansey/tailremote-viewer/tree/v0.7.2).
+The source for this release, including build scripts, is the [matching source tag](https://github.com/kaansey/tailremote-viewer/tree/v0.7.3).
 
 Install Apple's Command Line Tools if needed:
 
@@ -97,7 +106,7 @@ Clone the repo and build the native arm64 app:
 ```sh
 git clone https://github.com/kaansey/tailremote-viewer.git
 cd tailremote-viewer
-git checkout v0.7.2
+git checkout v0.7.3
 bash build.sh
 open "TailRemote Viewer.app"
 ```
@@ -113,6 +122,7 @@ bash Tests/check.sh
 ## Privacy and security
 
 - Only user-selected, full Tailscale HTTPS hostnames are supported; no public relay server is provided.
+- User-started discovery makes only bounded, read-only `/api/device`, `/api/status` and `/api/peers` requests. Candidates must resolve to Tailscale IPs, pass normal TLS hostname validation, respond as TailRemote, and report a supported OS. New tailnet bootstrap addresses require explicit confirmation. No raw Tailscale inventory, subnet scanning, login credentials, redirects or public endpoints are used.
 - Uses ordinary macOS HTTPS certificate validation, refuses HTTP redirects and verifies remote ICE candidate routes against the selected host's resolved Tailscale addresses.
 - Saved devices and settings remain on your Mac in Application Support and preferences. No configured devices are included in the download.
 - No local screen capture is required for basic viewing; remote screens are supplied by your TailRemote host. Global shortcut capture is optional.

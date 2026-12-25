@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: AGPL-3.0
+import Foundation
+
+/// Read-only, bounded GET requests. Reuse the production Tailnet DNS guard;
+/// keep Apple's normal TLS trust and do not follow redirects or carry cookies.
+final class DiscoveryClient:NSObject,URLSessionTaskDelegate,@unchecked Sendable {
+    private lazy var client:URLSession = {
+        let configuration=URLSessionConfiguration.ephemeral
+        configuration.urlCache=nil;configuration.urlCredentialStorage=nil;configuration.httpCookieStorage=nil
+        configuration.httpShouldSetCookies=false;configuration.timeoutIntervalForRequest=4
+        configuration.timeoutIntervalForResource=6;configuration.waitsForConnectivity=false
+        return URLSession(configuration:configuration,delegate:self,delegateQueue:nil)
+    }()
+    private let lock=NSLock()
+    private func session()->URLSession {lock.withLock{client}}
+    func urlSession(_ session:URLSession,task:URLSessionTask,willPerformHTTPRedirection response:HTTPURLResponse,newRequest request:URLRequest,completionHandler:@escaping(URLRequest?)->Void){completionHandler(nil)}
+    func urlSession(_ session:URLSession,task:URLSessionTask,didReceive challenge:URLAuthenticationChallenge,completionHandler:@escaping(URLSession.AuthChallengeDisposition,URLCredential?)->Void){
+        // The default server-trust evaluation checks the genuine hostname/TLS
+        // chain. Never send an HTTP auth credential to discovery candidates.
+        if challenge.protectionSpace.authenticationMethod==NSURLAuthenticationMethodServerTrust {completionHandler(.performDefaultHandling,nil)}
+        else {completionHandler(.cancelAuthenticationChallenge,nil)}
+    }
+    func close(){session().invalidateAndCancel()}
+    private func get(_ endpoint:DiscoveryEndpoint,path:String) async throws->Any {
+        guard ["/api/device","/api/status","/api/peers"].contains(path),let device=endpoint.device,
+              let url=URL(string:endpoint.origin+path) else{throw ViewerError("Invalid discovery request.")}
+        try Task.checkCancellation()
+        _ = try await Tailnet.resolve(device) // every DNS answer must be a Tailscale IP
+        try Task.checkCancellation()
+        var req=URLRequest(url:url);req.httpMethod="GET";req.cachePolicy = .reloadIgnoringLocalCacheData
+        req.setValue(endpoint.origin,forHTTPHeaderField:"Origin");req.setValue("application/json",forHTTPHeaderField:"Accept")
+        let (bytes,response)=try await session().bytes(for:req)
+        guard let http=response as? HTTPURLResponse,http.statusCode==200,http.url==url,
+              http.expectedContentLength<=Int64(DiscoveryPolicy.maximumBytes) else{throw ViewerError("Host discovery response unavailable.")}
+        var data=Data();data.reserveCapacity(min(8192,DiscoveryPolicy.maximumBytes))
+        for try await byte in bytes {
+            try Task.checkCancellation()
+            guard data.count<DiscoveryPolicy.maximumBytes else{throw ViewerError("Discovery response too large.")}
+            data.append(byte)
+        }
+        return try JSONSerialization.jsonObject(with:data)
+    }
+    func verify(_ endpoint:DiscoveryEndpoint) async throws->DiscoveredDevice {
+        let device=try await get(endpoint,path:"/api/device")
+        // Reject unrelated online machines before even asking for /api/status.
+        guard let identity=device as? [String:Any],identity["service"] as? String == "tailremote" else{throw ViewerError("The address does not identify a TailRemote host.")}
+        let status=try await get(endpoint,path:"/api/status")
+        guard let item=DiscoveryPolicy.verified(endpoint:endpoint,device:device,status:status) else{throw ViewerError("The TailRemote identity or platform could not be verified.")}
+        return item
+    }
+    func peers(_ verified:DiscoveredDevice) async throws->[DiscoveryCandidate] {
+        let raw=try await get(verified.endpoint,path:"/api/peers")
+        return DiscoveryPolicy.peers(raw,seed:verified.endpoint)
+    }
+}

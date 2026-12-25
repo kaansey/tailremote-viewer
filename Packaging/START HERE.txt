@@ -3,7 +3,10 @@ TAILREMOTE VIEWER — FIRST LAUNCH
 Install
 1. Drag TailRemote Viewer into the Applications folder in this disk image.
 2. Eject the disk image, then open TailRemote Viewer from Applications.
-3. Choose your own private TailRemote host. This is the viewer, not the host.
+3. In Add device, select Find devices or enter a known private TailRemote
+   HTTPS address. Nearby discovery may request Local Network access.
+   Select Add to save a verified computer, then Connect when ready.
+   This is the viewer, not the host.
 
 Before opening: this early release is ad-hoc signed, NOT signed with an
 Apple Developer ID and NOT notarized. Apple has not verified it for malware.

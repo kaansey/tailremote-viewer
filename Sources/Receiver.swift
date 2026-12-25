@@ -57,13 +57,13 @@ final class Host: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
         return (try HostStatus(info),routes)
     }
 
-    // Only the pinned host UDP candidate is allowed. No STUN or TURN servers.
-    static func validate(_ answer: String, routes:Set<String>) throws {
-        let candidates = answer.components(separatedBy: .newlines).filter { $0.hasPrefix("a=candidate:") }
-        guard !candidates.isEmpty, candidates.allSatisfy({ line in
-            let f = line.split(separator: " ")
-            return f.count >= 8 && f[2].lowercased() == "udp" && routes.contains(String(f[4])) && Tailnet.allowed(String(f[4])) && f[6] == "typ" && f[7] == "host"
-        }) else { throw ViewerError("Unexpected ICE route. Check the host’s tailnet address.") }
+    // Pass only DNS-pinned UDP host candidates to WebRTC, including the
+    // connection and RTCP defaults. An authenticated dual-stack host may
+    // advertise a second address that MagicDNS did not resolve: exclude it.
+    static func validatedAnswer(_ answer:String,routes:Set<String>) throws->String {
+        let result=try PinnedICE.sanitize(answer,routes:routes)
+        print("ICE route policy: retained \(result.retained) DNS-pinned candidate(s), discarded \(result.discarded) unmatched Tailnet alternate(s)")
+        return result.sdp
     }
 }
 
@@ -191,8 +191,8 @@ final class Receiver: NSObject, RTCPeerConnectionDelegate, RTCDataChannelDelegat
         id = sid
         guard !closed else { await deleteSession(); return }
         guard let remote = answer["sdp"] as? String else { throw ViewerError("Missing answer") }
-        try Host.validate(remote,routes:routes)
-        try await peer.setRemoteDescription(RTCSessionDescription(type: .answer, sdp: remote))
+        let pinned=try Host.validatedAnswer(remote,routes:routes)
+        try await peer.setRemoteDescription(RTCSessionDescription(type: .answer, sdp: pinned))
     }
 
     @MainActor func updateStreamMode(_ mode:StreamMode) async throws {
@@ -277,9 +277,9 @@ final class Receiver: NSObject, RTCPeerConnectionDelegate, RTCDataChannelDelegat
             let answer=try await Host.shared.request(device,"/api/sessions/"+id+"/audio","POST",["sdp":sdp])
             guard !closed,self.id == id else { return }
             guard let remote=answer["sdp"] as? String else { throw ViewerError("Host did not return an audio answer") }
-            try Host.validate(remote,routes:routes)
-            guard AudioSDP.canReceive(remote) else { throw ViewerError("Host did not accept audio playback") }
-            try await pc.setRemoteDescription(RTCSessionDescription(type:.answer,sdp:remote))
+            let pinned=try Host.validatedAnswer(remote,routes:routes)
+            guard AudioSDP.canReceive(pinned) else { throw ViewerError("Host did not accept audio playback") }
+            try await pc.setRemoteDescription(RTCSessionDescription(type:.answer,sdp:pinned))
             guard !closed else { return }
             audioNegotiated=true
             if audioTrack == nil { audioTrack=audio.receiver.track as? RTCAudioTrack }
@@ -361,7 +361,7 @@ final class Receiver: NSObject, RTCPeerConnectionDelegate, RTCDataChannelDelegat
             func value(_ key: String) -> Double { (v[key] as? NSNumber)?.doubleValue ?? 0 }
             if stat.type == "candidate-pair", v["nominated"] as? Bool == true,
                let key = v["remoteCandidateId"] as? String, let dest = report[key]?.values {
-                let pinned = routes.contains(dest["ip"] as? String ?? "") && dest["candidateType"] as? String == "host"
+                let pinned = PinnedICE.matches(dest["ip"] as? String ?? "",routes:routes) && dest["candidateType"] as? String == "host"
                 route = (pinned ? "tailnet" : "unconfirmed") + String(format: " %.1f ms RTT", value("currentRoundTripTime")*1000)
             }
             if stat.type == "inbound-rtp", v["kind"] as? String == "video" {

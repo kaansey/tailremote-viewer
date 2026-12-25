@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-app="$PWD/TailRemote Viewer.app"
+app="${VIEWER_TEST_APP:-$PWD/TailRemote Viewer.app}"
 test -d "$app" || { echo "Run bash build.sh first."; exit 1; }
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
@@ -13,6 +13,8 @@ run() {
 }
 run fixture
 grep -q 'PASS native Displays toolbar/popover' "$scratch/fixture"
+grep -q 'PASS native discovery picker state' "$scratch/fixture"
+grep -q 'PASS native receiver ICE route policy:' "$scratch/fixture"
 grep -q 'PASS offline:' "$scratch/fixture"
 grep -q 'PASS file transfer synthetic' "$scratch/fixture"
 grep -q 'PASS URLSession mock transport' "$scratch/fixture"
@@ -28,4 +30,6 @@ run restore --restore-test "$profile"
 grep -q 'PASS restored' "$scratch/restore"
 swiftc -swift-version 5 -D CANDIDATE Sources/Input.swift Tests/InputBackpressure.swift -o "$scratch/input-backpressure"
 "$scratch/input-backpressure"
+bash Tests/check-discovery.sh
+bash Tests/check-ice.sh
 echo "PASS isolated offline regression suites (no remote connects)"

@@ -279,6 +279,15 @@ import SwiftUI
                 NSApp.terminate(nil)
                 return
             }
+            if let index=args.firstIndex(of:"--discovery-proof"),index+1<args.count {
+                Task {
+                    do {try await discoveryProof(folder:URL(fileURLWithPath:args[index+1],isDirectory:true))}
+                    catch {print("Discovery proof failed",error);exit(1)}
+                    NSApp.terminate(nil)
+                }
+                return
+            }
+            try! discoveryNativeFixture()
             testSettings()
             fixture(screen)
             testPermissionFallback()

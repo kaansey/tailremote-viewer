@@ -19,6 +19,19 @@ import SwiftUI
     // update a field's binding during the transition back to the device page.
     @Published var draft = Device()
     @Published var isEditing = false
+    @Published var addingDevice = false
+    @Published var discoveryDemo = false // enabled only by isolated offline app fixture
+    @Published var addGeneration = UUID()
+    private(set) var searchOnAdd = false
+    func beginAdd(search:Bool) {
+        editing = nil
+        searchOnAdd = search
+        addGeneration = UUID()
+        addingDevice = true
+    }
+    func manualAdd(_ address:String) {
+        editing = Device(origin:address)
+    }
     var editing:Device? {
         get { isEditing ? draft : nil }
         set {
@@ -26,6 +39,7 @@ import SwiftUI
             removing = false
             if let value = newValue { draft = value }
             isEditing = newValue != nil
+            addingDevice = false
         }
     }
     private var lookup: Task<Void,Never>?
@@ -38,7 +52,7 @@ import SwiftUI
         self.file = file
         do {
             if let file { library = try Library.read(from:file) }
-            if current == nil { editing = Device() }
+            if current == nil { beginAdd(search:false) }
             else if probe { refresh() }
         } catch { self.error = "Unable to load devices. \(error.localizedDescription)" }
     }
@@ -62,7 +76,7 @@ import SwiftUI
             error = ""
         } catch { self.error = error.localizedDescription }
     }
-    func store(_ d:Device) throws {
+    func store(_ d:Device, probe:Bool = true) throws {
         var next = library
         var item = d
         guard phase(d) == nil else { throw ViewerError("Disconnect this computer before editing its saved entry.") }
@@ -71,7 +85,7 @@ import SwiftUI
         try next.save(item)
         try commit(next)
         editing = nil
-        refresh()
+        if probe { refresh() }
     }
     func remove(_ id:UUID) {
         guard !library.devices.contains(where:{$0.id == id && phase($0) != nil}) else { return }
@@ -79,7 +93,8 @@ import SwiftUI
         next.remove(id)
         do {
             try commit(next)
-            editing = current == nil ? Device() : nil
+            editing = nil
+            if current == nil { beginAdd(search:false) }
             refresh()
         } catch { self.error = error.localizedDescription }
     }
@@ -151,6 +166,7 @@ struct DeviceEditor: View {
                         } message:{ Text("This removes the saved entry from this Mac only.") }
                 }
                 Spacer()
+                if !existing { Button("Back to discovery") { model.beginAdd(search:false) } }
                 if model.current != nil { Button("Cancel") { model.editing = nil }.keyboardShortcut(.cancelAction) }
                 Button(existing ? "Save changes" : "Save device") {
                     do { try model.store(draft) } catch { model.issue = error.localizedDescription }
@@ -173,7 +189,9 @@ struct Home: View {
                     GeometryReader { area in
                         ScrollView {
                             VStack(alignment:.leading,spacing:0) {
-                                if model.isEditing {
+                                if model.addingDevice {
+                                    AddDevicePicker(dashboard:model,autoSearch:model.searchOnAdd,demo:model.discoveryDemo).id(model.addGeneration)
+                                } else if model.isEditing {
                                     DeviceEditor(model:model,draft:$model.draft).id(model.draft.id)
                                 } else if let device = model.current {
                                     settings(device)
@@ -216,7 +234,7 @@ struct Home: View {
                             .frame(maxWidth:.infinity,alignment:.leading).padding(10)
                     }
                     ForEach(model.library.devices) { device in
-                        let active = device.id == model.current?.id && !model.isEditing
+                        let active = device.id == model.current?.id && !model.isEditing && !model.addingDevice
                         Button { model.select(device.id) } label: {
                             HStack(spacing:10) {
                                 Image(systemName:"display").font(.system(size:16,weight:.medium))
@@ -250,10 +268,10 @@ struct Home: View {
                 }.padding(.horizontal,9).padding(.vertical,10)
             }
             Divider().padding(.horizontal,14)
-            Button { model.editing = Device() } label: {
+            Button { model.beginAdd(search:true) } label: {
                 Label("Add device",systemImage:"plus").font(.system(size:12,weight:.semibold))
                     .frame(maxWidth:.infinity,alignment:.leading).padding(.vertical,6)
-            }.buttonStyle(.plain).padding(.horizontal,19).frame(height:48).help("Add a saved device")
+            }.buttonStyle(.plain).padding(.horizontal,19).frame(height:48).help("Discover or manually add a TailRemote computer")
         }.frame(width:width).background(Color(nsColor:.controlBackgroundColor).opacity(scheme == .dark ? 0.42 : 0.58))
     }
 

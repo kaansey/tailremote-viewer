@@ -57,11 +57,25 @@ import CoreVideo
     // Verify orientation on the presented CAMetalDrawable via --orientation.
     // Offscreen MTLTexture byte order does not establish onscreen orientation.
     let address = "100.72.4.5"
-    let answer = "a=candidate:1 1 udp 100 \(address) 1234 typ host\r\n"
-    precondition((try? Host.validate(answer,routes:[address])) != nil)
-    precondition((try? Host.validate(answer,routes:["100.72.4.6"])) == nil)
-    precondition((try? Host.validate(answer.replacingOccurrences(of:"host",with:"relay"),routes:[address])) == nil)
-    precondition((try? Host.validate(answer.replacingOccurrences(of:address,with:"192.168.1.1"),routes:["192.168.1.1"])) == nil)
+    // Realistic TailRTC bundled SDP, including the dual-stack alternate
+    // and transport defaults that must be sanitized before WebRTC sees them.
+    let alternate = "fd7a:115c:a1e0::beef"
+    let answer = [
+        "v=0","o=- 123 2 IN IP4 127.0.0.1","s=-","t=0 0","a=group:BUNDLE 0 1",
+        "m=video 1234 UDP/TLS/RTP/SAVPF 96","c=IN IP6 \(alternate)","a=mid:0",
+        "a=rtcp:1234 IN IP6 \(alternate)","a=rtcp-mux",
+        "a=candidate:1 1 udp 100 \(alternate) 1234 typ host",
+        "a=candidate:2 1 udp 99 \(address) 1234 typ host","a=end-of-candidates",
+        "m=application 1234 UDP/DTLS/SCTP webrtc-datachannel","c=IN IP6 \(alternate)",
+        "a=mid:1","a=sctp-port:5000","a=end-of-candidates"
+    ].joined(separator:"\r\n")+"\r\n"
+    let pinned = try! Host.validatedAnswer(answer,routes:[address])
+    precondition(!pinned.contains(alternate) && pinned.contains("c=IN IP4 "+address) &&
+        pinned.contains("a=rtcp:1234 IN IP4 "+address))
+    precondition((try? Host.validatedAnswer(answer,routes:["100.72.4.6"])) == nil)
+    precondition((try? Host.validatedAnswer(answer.replacingOccurrences(of:"host",with:"relay"),routes:[address])) == nil)
+    precondition((try? Host.validatedAnswer(answer.replacingOccurrences(of:address,with:"192.168.1.1"),routes:["192.168.1.1"])) == nil)
+    print("PASS native receiver ICE route policy: DNS-pinned dual-stack answer and default routes")
     precondition(Tailnet.allowed("100.64.0.1") && Tailnet.allowed("100.127.255.255") && Tailnet.allowed("fd7a:115c:a1e0::1"))
     precondition(!Tailnet.allowed("100.128.0.1") && !Tailnet.allowed("100.63.255.255") && !Tailnet.allowed("::1"))
     let encoded = Data([0,0,0,1,64,5,0,0,1,66,33,1,0,0,3,1,0,0,0,1,68])

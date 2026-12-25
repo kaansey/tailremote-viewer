@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.7.3
+
+- **Native Add Device discovery:** user-started, bounded read-only metadata search using saved/explicitly confirmed TailRemote hosts, their same-tailnet peers, and advertised nearby TailRemote services. Verified results show the host-provided name, independently checked OS, online status and whether already saved. Nearby advertisements outside the known tailnet require explicit HTTPS address confirmation. Manual entry remains available, including offline devices. Nothing is connected, woken, or controlled automatically.
+- Security checks reject direct HTTP, IP literals, public or mismatched DNS/URL hints, unrelated peer suffixes, invalid service/OS metadata, redirects, credentials and oversized results. Discovery respects Tailscale DNS and standard TLS verification. The Mac candidate uses the same discovery client and policy previously verified with two TailRemote hosts on the iOS development path. Offline native Mac picker states, synthetic dark/light/compact layouts, policy and the existing full regression suite passed. No live desktop session or remote input was started during this Mac test.
+
+- **Dual-stack pinned ICE correction:** TailRemote may advertise both Tailscale IPv4 and IPv6 host candidates while MagicDNS resolves only one. The viewer now retains only valid UDP host candidates matching the selected host’s exact DNS-resolved route(s), canonicalizes equivalent IPv6 spellings, and rewrites media/RTCP defaults only to a retained pin on the announced port. Malformed, public/LAN, relay/TCP/mDNS, related-address/default/port injection and unmatched-only answers remain rejected; nominated peer verification also uses the canonical pinned address. Native Receiver and standalone synthetic SDP tests passed with dual-stack, single-stack, bundled data/audio and disabled media fixtures. This change has not yet been verified through a live physical-host session.
+
 ## v0.7.2
 
 - **Guided optional Command–Tab capture:** native permission help sheet displays the exact app path, reads macOS authorization status, offers explicit one-time request, Settings and Reveal in Finder controls, and lets the user enable capture after approval. Basic input still needs no permission. Never automatically grant permission, ask repeatedly on startup, or silently re-arm Control. An ad-hoc signed update may require a new grant. The permission workflow passed synthetic UI/authorization tests; physical Command–Tab capture on this build requires testing after a user grants permission.

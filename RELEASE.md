@@ -5,7 +5,7 @@
 Every published app update must keep the README's **Latest downloadable version**, version-specific download links and changelog in sync with the actual available release.
 
 1. Bump the bundle version and document user-visible changes and any testing limits.
-2. Build from the release source, run the regression fixtures, and verify the app signature and archive contents.
+2. Build from the release source, run the regression fixtures (including discovery and strict DNS-pinned ICE policy tests), and verify the app signature and archive contents.
 3. Produce the versioned Apple Silicon ZIP and SHA-256 checksum, then package that exact ZIP as a drag-to-Applications DMG and its own checksum. Publish all versioned assets from the matching source tag.
 4. Verify the public download URL and checksum, then confirm the README points to the exact latest available asset.
 
@@ -17,8 +17,8 @@ From this checkout, supply the already verified release ZIP and its matching pub
 
 ```sh
 bash Packaging/build-dmg.sh \
-  /path/to/TailRemote-Viewer-0.7.2-macOS-arm64.zip \
-  /path/to/TailRemote-Viewer-0.7.2-macOS-arm64.sha256 \
+  /path/to/TailRemote-Viewer-0.7.3-macOS-arm64.zip \
+  /path/to/TailRemote-Viewer-0.7.3-macOS-arm64.sha256 \
   /path/to/output
 ```
 
