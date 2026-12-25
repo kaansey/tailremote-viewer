@@ -8,9 +8,9 @@
 
 Connect to your own TailRemote hosts over Tailscale, without opening a browser.
 
-**Latest downloadable version: v0.7.0 · macOS / Apple Silicon (arm64)**
+**Latest downloadable version: v0.7.1 · macOS / Apple Silicon (arm64)**
 
-[**Download for macOS (Apple Silicon)**](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.0/TailRemote-Viewer-0.7.0-macOS-arm64.zip) · [Releases](https://github.com/kaansey/tailremote-viewer/releases) · [Build from source](#build-from-source)
+[**Download for macOS (Apple Silicon)**](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.1/TailRemote-Viewer-0.7.1-macOS-arm64.zip) · [SHA-256 checksum](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.1/TailRemote-Viewer-0.7.1-macOS-arm64.sha256) · [Releases](https://github.com/kaansey/tailremote-viewer/releases) · [Build from source](#build-from-source)
 
 </div>
 
@@ -33,12 +33,21 @@ Connect to your own TailRemote hosts over Tailscale, without opening a browser.
 - Native SwiftUI/AppKit interface with saved remote devices.
 - WebRTC HEVC/H.264 video reception, hardware decoding on supported streams, and Metal display rendering.
 - Per-device resolution, frame-rate, display and codec settings.
-- Keyboard and mouse control enabled only when you choose it; view-only mode on connection.
+- Keyboard and mouse control enabled only when you choose it. New installations start in view-only mode; an optional **Start sessions with Control on** setting can arm a newly connected, focused session.
 - Optional per-host Command–Tab remapping for Linux, Windows and macOS, with a permission-free menu command as an alternative.
 - Native file/folder sending to the remote Downloads or Desktop folder, with explicit destination confirmation, progress and cancellation.
 - Performance details with codec, latency and decoded/displayed frame rates.
+- Bounded pointer-movement queues and combined compatible wheel deltas under input-channel backpressure, while retaining ordered button/key edges. Synthetic backlog tests verify this behavior; real network responsiveness varies by workload.
 - A separate native session window for each distinct saved host, a persistent Devices hub, and one focused, explicitly armed window permitted to send input at a time. Close one session without disconnecting the others.
 - Compact/native control indicators, a full-screen button and a settings menu.
+
+## What's new in v0.7.1
+
+- Optional **Start sessions with Control on** setting. Fresh installs remain view-only by default. When enabled explicitly, a deliberately opened, foreground session arms after the first video presentation and ready input acknowledgment. Returning to an existing window never re-arms it.
+- Reduce input backpressure by coalescing stale movement and combining compatible scroll deltas; preserve ordered click/key edges, scroll distance and focus isolation.
+- Synthetic frozen-channel tests reduced admitted drag payload for 1,000 moves from 10,022 bytes to 32 bytes and scroll payload from 15,001 bytes to 15 bytes. These are queue-pressure tests, not predictions of real network latency.
+- Four alternating A/B sessions on a single TailRemote WebRTC host found essentially identical clean-link median software release-completion timing (123.63 ms baseline, 123.71 ms candidate); no meaningful clean-link gain. With a deliberately emulated 960 ms application-side send pause and requested 4 ms drain interval, the measured median fell from 1,506.93 ms to 129.01 ms; staged drag payload fell from 2,411 to 21 bytes (242 to 3 messages) and wheel payload from 3,600 to 15 bytes (240 to 1 message). Recorded final positions and net scroll were preserved. The candidate coalesces stale intermediate positions under backpressure. These are software timing measurements under controlled, simulated queue pressure, **not** physical click-to-display latency or proof of the same speedup on congested Wi-Fi.
+- Existing offline window, input, settings, transfer and shortcut tests remain available.
 
 ## What's new in v0.7.0
 
@@ -52,7 +61,7 @@ Connect to your own TailRemote hosts over Tailscale, without opening a browser.
 
 **Requirements:** an Apple Silicon Mac (macOS 14 or newer), Tailscale on your Mac, and a reachable [TailRemote](https://github.com/LewisOrton/tailremote) host. The viewer was tested against TailRemote v2.4.0; other hosts and versions may vary. Intel Macs are not included in this release.
 
-1. Download the [Apple Silicon ZIP](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.0/TailRemote-Viewer-0.7.0-macOS-arm64.zip) from this repository's release.
+1. Download the [Apple Silicon ZIP](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.1/TailRemote-Viewer-0.7.1-macOS-arm64.zip) from this repository's release.
 2. Extract it and drag **TailRemote Viewer.app** into Applications (or your preferred local folder).
 3. Open it. On a first launch, the device library is empty.
 4. Paste the host's private HTTPS Tailscale address, for example `https://workstation.example.ts.net:7443`.
@@ -62,8 +71,8 @@ Connect to your own TailRemote hosts over Tailscale, without opening a browser.
 ## Quick start
 
 1. Save a host and select its display, resolution, refresh limit and preferred codec.
-2. Connect. Viewing begins with remote input disabled. The Devices hub stays available, so you can select a different saved host and open its own session window.
-3. Enable **Control** when you're ready to send keyboard and mouse events. Press **Control–Option–Escape** to release control. Changing focus also releases held keys.
+2. Connect. Viewing begins with remote input disabled by default. The Devices hub stays available, so you can select a different saved host and open its own session window.
+3. Enable **Control** when you're ready to send keyboard and mouse events. To opt in for all future connections, choose **Settings → Start sessions with Control on**. It applies only once when a deliberately opened session receives video and the input channel is ready, if its window remains focused. Press **Control–Option–Escape** to release control or cancel a pending initial arm. Switching windows/apps, opening a sheet, or disconnecting releases held keys and cancels pending initial control. Returning to an existing window never silently re-arms it.
 4. Use **Files…** to select files and folders, review the destination and send. The viewer does not mount remote filesystems. It never silently sends a folder or clipboard contents.
 
 ### Keyboard shortcuts and permissions
@@ -80,7 +89,7 @@ On Linux TailRemote v2.4.0, reverse file downloads are not implemented by the ho
 
 ## Build from source
 
-The source for this release, including build scripts, is the [matching source tag](https://github.com/kaansey/tailremote-viewer/tree/v0.7.0).
+The source for this release, including build scripts, is the [matching source tag](https://github.com/kaansey/tailremote-viewer/tree/v0.7.1).
 
 Install Apple's Command Line Tools if needed:
 
@@ -93,7 +102,7 @@ Clone the repo and build the native arm64 app:
 ```sh
 git clone https://github.com/kaansey/tailremote-viewer.git
 cd tailremote-viewer
-git checkout v0.7.0
+git checkout v0.7.1
 bash build.sh
 open "TailRemote Viewer.app"
 ```
@@ -108,7 +117,7 @@ bash Tests/check.sh
 
 ## Testing and current limits
 
-Offline regression fixtures cover packet routing, focus isolation, independent session lifetimes and file transfers, settings persistence and toolbar layouts. The previous single-host build was tested with live HEVC video and a synthetic upload to a Linux TailRemote v2.4.0 host. Multi-host operation in this release has been verified with synthetic independent sessions; simultaneous live connections to multiple physical hosts have not yet been verified. Remote audio, clipboard synchronization, reverse file downloads and live monitor switching are not implemented.
+Offline regression fixtures cover packet routing and input backpressure, the opt-in initial Control safety path, focus isolation, independent session lifetimes and file transfers, settings persistence and toolbar layouts. The previous single-host build was tested with live HEVC video and a synthetic upload to a Linux TailRemote v2.4.0 host. Multi-host operation in this release has been verified with synthetic independent sessions; simultaneous live connections to multiple physical hosts have not yet been verified. Remote audio, clipboard synchronization, reverse file downloads and live monitor switching are not implemented.
 
 ## Privacy and security
 
