@@ -1,0 +1,4 @@
+module RTCAudioDeviceSupport {
+  header "RTCAudioDevice.h"
+  export *
+}
