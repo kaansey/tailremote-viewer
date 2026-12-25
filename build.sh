@@ -24,7 +24,7 @@ cp Resources/Relay.icns "$dir/Resources/"
 if [[ "${VIEWER_PREVIEW:-0}" == 1 ]]; then
     /usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier local.tailremote.NativeViewer.preview' -c 'Set :CFBundleName TailRemote Viewer Preview' "$dir/Info.plist"
 fi
-cp LICENSE README.md THIRD_PARTY_NOTICES.md "$dir/Resources/"
+cp LICENSE README.md CHANGELOG.md RELEASE.md THIRD_PARTY_NOTICES.md "$dir/Resources/"
 mkdir -p "$dir/Resources/ThirdParty"
 cp ThirdParty/* "$dir/Resources/ThirdParty/"
 ditto "$sdk/WebRTC.framework" "$dir/Frameworks/WebRTC.framework"
