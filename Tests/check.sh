@@ -12,10 +12,15 @@ run() {
     cat "$scratch/$logfile"
 }
 run fixture
+grep -q 'PASS native Displays toolbar/popover' "$scratch/fixture"
 grep -q 'PASS offline:' "$scratch/fixture"
 grep -q 'PASS file transfer synthetic' "$scratch/fixture"
 grep -q 'PASS URLSession mock transport' "$scratch/fixture"
 grep -q 'PASS optional initial Control:' "$scratch/fixture"
+grep -q 'PASS guided ⌘Tab setup:' "$scratch/fixture"
+grep -q 'PASS SDK stream-mode offer' "$scratch/fixture"
+grep -q 'PASS real SDK receive-only audio SDP' "$scratch/fixture"
+grep -q 'PASS native independent sound/mode' "$scratch/fixture"
 grep -q 'PASS independent device profiles' "$scratch/fixture"
 grep -q 'PASS separate file upload targets' "$scratch/fixture"
 run save --save-test "$profile"
