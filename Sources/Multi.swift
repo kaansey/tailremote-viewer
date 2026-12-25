@@ -103,6 +103,7 @@ extension App {
 
     func closeChild() {
         guard isChildSession else { return }
+        closeTabPermissionGuide()
         disarm()
         win.orderOut(nil)
         if let panel = win.attachedSheet as? NSOpenPanel { panel.cancel(nil) }

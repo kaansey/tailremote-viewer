@@ -52,6 +52,8 @@ import SwiftUI
     var initialControl = InitialControlRequest()
     let tabCapture = TabCapture()
     var tabCaptureIssue = false
+    lazy var tabPermissionEnvironment = TabPermissionEnvironment.live()
+    var tabPermissionGuide: TabPermissionGuide?
     var sendSwitchAfterMenu = false
     var lastReport = ""
     lazy var gear = SessionPill(image:NSImage(systemSymbolName:"gearshape",accessibilityDescription:"Settings")!,target:self,action:#selector(openSettings))
@@ -64,6 +66,13 @@ import SwiftUI
     let connect = SessionPill(title:"Connect",target:nil,action:nil)
     let control = SessionPill(checkboxWithTitle:"Control",target:nil,action:nil)
     let files = SessionPill(title:"Files…",target:nil,action:nil)
+    lazy var displaysButton = SessionPill(image:NSImage(systemSymbolName:"display.2",accessibilityDescription:"Displays")!,target:self,action:#selector(openDisplays))
+    var displayPanel:SessionDisplayPanel?
+    lazy var soundButton=SessionPill(image:NSImage(systemSymbolName:"speaker.slash.fill",accessibilityDescription:"Remote sound")!,target:self,action:#selector(toggleSound))
+    lazy var modeButton=SessionPill(title:"Maxxing",target:self,action:#selector(showStreamModes))
+    var audioTask:Task<Void,Never>?
+    var modeTask:Task<Void,Never>?
+    var modeError:String?
     var transferTask:Task<Void,Never>?
     var transferProgress:TransferProgressWindow?
     weak var transferConfirmation:NSWindow?
@@ -156,6 +165,11 @@ import SwiftUI
         }
         files.target = self; files.action = #selector(chooseTransfer)
         files.isEnabled = false
+        displaysButton.toolTip = "Choose a remote display and see supported host display settings"
+        displaysButton.setAccessibilityLabel("Displays")
+        displaysButton.imagePosition = .imageOnly
+        displaysButton.widthAnchor.constraint(greaterThanOrEqualToConstant:34).isActive = true
+        displaysButton.isEnabled = false
         files.toolTip = "Send explicitly selected local files or folders to the connected host"
         files.setContentCompressionResistancePriority(.required,for:.horizontal)
         // Controls live below (not over) the Metal surface, so pointer events and frame delivery are unchanged.
@@ -181,7 +195,7 @@ import SwiftUI
         devicesButton.toolTip = "Back to Devices (does not disconnect)"
         devicesButton.setContentCompressionResistancePriority(.required,for:.horizontal)
         if isChildSession { bar.addArrangedSubview(devicesButton) }
-        for pill in [devicesButton,connect,control,files,fullscreenButton,gear] { pill.configurePill() }
+        for pill in [devicesButton,connect,control,files,displaysButton,fullscreenButton,gear] { pill.configurePill() }
         statusDot.setContentCompressionResistancePriority(.required,for:.horizontal)
         statusDot.setContentHuggingPriority(.required,for:.horizontal)
         statusDot.setAccessibilityElement(true)
@@ -189,7 +203,8 @@ import SwiftUI
         badges.spacing = 6; badges.alignment = .centerY
         badges.setContentHuggingPriority(.defaultLow,for:.horizontal)
         badges.setContentCompressionResistancePriority(.defaultLow,for:.horizontal)
-        for item in [connect,control,files,badges] { bar.addArrangedSubview(item) }
+        configureMediaControls()
+        for item in [connect,control,files,displaysButton,soundButton,modeButton,badges] { bar.addArrangedSubview(item) }
         bar.spacing = 7
         status.font = .monospacedDigitSystemFont(ofSize:11,weight:.regular)
         status.textColor = .secondaryLabelColor
@@ -222,6 +237,7 @@ import SwiftUI
             guard let self, self.focusedForInput else { return e }
             return self.routeKey(e)
         }
+        updateMediaToolbarDensity()
         win.contentView?.layoutSubtreeIfNeeded()
     }
     func runExistingFixtures() {
@@ -266,8 +282,9 @@ import SwiftUI
             testSettings()
             fixture(screen)
             testPermissionFallback()
+            testPermissionGuide()
             transferFixture()
-            Task { await transferHTTPFixture(); try! await multiFixture(proofs:false); NSApp.terminate(nil) }
+            Task { await displayControlsFixture(); await transferHTTPFixture(); try! await testMediaOptions(); try! await multiFixture(proofs:false); NSApp.terminate(nil) }
             return
         }
         if smoke {
@@ -306,7 +323,7 @@ import SwiftUI
     }
 
     @objc func arm() {
-        guard !smoke, focusedForInput, readySent, control.state == .on, peer?.ready == true, screen.presented > 0 else { disarm(); return }
+        guard displayPanel?.busy != true, displayPanel?.uncertainDisplay != true, !smoke, focusedForInput, readySent, control.state == .on, peer?.ready == true, screen.presented > 0 else { disarm(); return }
         initialControl.cancel()
         coordinator.releaseOthers(except:self)
         win.makeFirstResponder(screen)
@@ -345,6 +362,7 @@ import SwiftUI
     }
     func windowWillBeginSheet(_ notification:Notification) { disarm() }
     func windowDidEndSheet(_ notification:Notification) { refreshTransferButton() }
+    func windowDidResize(_ notification:Notification) { updateMediaToolbarDensity() }
     func windowDidResignKey(_ notification: Notification) { disarm() }
     func windowDidBecomeKey(_ notification:Notification) { coordinator.releaseOthers(except:self) }
     func applicationDidResignActive(_ notification: Notification) { coordinator.releaseOthers(except:nil) }
@@ -365,6 +383,7 @@ import SwiftUI
         for client in clients {
             client.terminating = true
             client.disarm()
+            client.closeTabPermissionGuide()
             client.cancelTransferOnDisconnect()
             if let panel = client.win.attachedSheet as? NSOpenPanel { panel.cancel(nil) }
             if client.peer != nil { client.stop("Closing") }
@@ -405,9 +424,16 @@ import SwiftUI
         let sink = Mailbox()
         let r = Receiver(sink:sink,device:device)
         peer = r
+        modeError=nil
+        r.onAudioState = { [weak self,weak r] _ in
+            guard let self, let r, self.peer === r else { return }
+            self.updateMediaControls()
+        }
+        updateMediaControls()
         showWelcome(false)
         rounds += 1
         readySent = false
+        updateMediaControls()
         didAsk = false
         offlineTicks = 0
         visibleTicks = 0
@@ -463,15 +489,18 @@ import SwiftUI
             readySent = r.control("video-ready")
             control.isEnabled = !smoke && readySent
             if readySent {
+                if !smoke { bindDisplays(r) }
                 publish(.connected); statusDot.phase = .connected
                 applyInitialControl(connected:true,focused:focusedForInput) { arm() }
             }
             refreshTransferButton()
+            updateMediaControls()
         }
     }
     func tick() {
         guard let r = peer, let sink = r.sink as? Mailbox else { return }
         ack(r)
+        r.checkAudioOutput()
         let age = CACurrentMediaTime()-start
         if !didAsk && screen.presented == 0 && age > 2 { didAsk = r.control("request-keyframe") }
         offlineTicks = r.state == .disconnected ? offlineTicks+1 : 0
@@ -519,6 +548,10 @@ import SwiftUI
         statusDot.phase = .disconnecting
         timer?.invalidate()
         timer = nil
+        closeTabPermissionGuide()
+        let displayChange = displayPanel?.task
+        displayPanel?.invalidate()
+        displayPanel = nil; displaysButton.isEnabled = false
         cancelTransferOnDisconnect()
         files.isEnabled = false
         disarm()
@@ -534,11 +567,16 @@ import SwiftUI
         status.stringValue = message
         print(message)
         if isChildSession, let panel = win.attachedSheet as? NSOpenPanel { panel.cancel(nil) }
+        let audio=audioTask, mode=modeTask
+        audioTask?.cancel(); modeTask?.cancel()
+        audioTask=nil; modeTask=nil
+        updateMediaControls()
         r.close()
         let opening = pending
         pending = nil
         cleanup = Task {
             await opening?.value
+            await audio?.value; await mode?.value; await displayChange?.value
             await r.deleteSession()
             if isChildSession { await transferTask?.value }
             cleanup = nil

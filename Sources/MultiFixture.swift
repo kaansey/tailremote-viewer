@@ -87,6 +87,8 @@ extension App {
         fakeArm(second)
         second.status.stringValue = "Connected"
         if proofs {
+            first.renderMediaControls(audio:.muted,mode:.maxxing,ready:true)
+            second.renderMediaControls(audio:.enabled,mode:.dataSaver,ready:true)
             let folder=URL(fileURLWithPath:CommandLine.arguments.last!,isDirectory:true)
             try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
             NSApp.appearance = NSAppearance(named:.darkAqua)
@@ -119,7 +121,7 @@ extension App {
                 precondition(client.gear.frame.minX > client.fullscreenButton.frame.maxX && client.fullscreenButton.frame.minX > client.bar.frame.maxX)
                 precondition(parent.hitTest(CGPoint(x:client.fullscreenButton.frame.midX,y:client.fullscreenButton.frame.midY)) === client.fullscreenButton)
                 precondition(parent.hitTest(CGPoint(x:client.gear.frame.midX,y:client.gear.frame.midY)) === client.gear)
-                precondition(client.control.frame.width > 40 && client.files.frame.width > 30 && client.devicesButton.frame.width > 20)
+                precondition(client.control.frame.width > 40 && client.files.frame.width >= 30 && client.devicesButton.frame.width > 20)
             }
         }
         print("PASS compact and large session toolbar, settings hit target and all session controls")

@@ -30,6 +30,8 @@ struct Device: Codable, Identifiable, Equatable {
     var codec = "Auto"
     // Older device libraries have no frame-rate setting.
     var fpsLimit: Int?
+    var streamMode: StreamMode?
+    var mode:StreamMode { streamMode ?? .maxxing }
     var fps: Int {
         guard let limit = fpsLimit, [30,60,90,120].contains(limit) else { return 60 }
         return limit
@@ -58,7 +60,8 @@ struct Device: Codable, Identifiable, Equatable {
 
     func offer(_ sdp:String, display:RemoteDisplay, codec:String) -> [String:Any] {
         var body: [String:Any] = ["displayID":display.id, "sdp":sdp, "codec":codec,
-                                  "fps":min(fps,display.fpsCap), "audio":false, "showCursor":false]
+                                  "fps":mode.fps(saved:fps,hostCap:display.fpsCap), "audio":false, "showCursor":false]
+        if let cap=mode.bitrate { body["maxBitrateMbps"]=cap }
         if let (wide,short) = size.dimensions {
             let portrait = display.height > display.width
             body["maxWidth"] = portrait ? short : wide

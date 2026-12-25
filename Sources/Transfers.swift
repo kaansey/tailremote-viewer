@@ -411,6 +411,6 @@ extension App {
     }
     func refreshTransferButton() {
         files.isEnabled = canTransfer
-        files.title = transferTask == nil ? "Files…" : "Transfer…"
+        updateMediaToolbarDensity()
     }
 }

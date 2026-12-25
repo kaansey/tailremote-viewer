@@ -200,7 +200,7 @@ extension App {
         local.send = nil
         print("PASS no repeated shortcut prompts/retries; ordinary key and pointer packets survive denial; active-tap loss releases held modifiers without disarming; unprivileged remote app-switch chords")
 
-        print("Installed viewer Accessibility preflight:", settingsMenu().item(withTitle:"Set Up ⌘Tab Capture in System Settings…") == nil ? "granted" : "not granted")
+        print("Installed viewer Accessibility preflight:", settingsMenu().item(withTitle:"Set Up ⌘Tab Capture…") == nil ? "granted" : "not granted")
     }
     func testSettings() {
         let menu = settingsMenu()

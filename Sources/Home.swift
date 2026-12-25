@@ -314,6 +314,12 @@ struct Home: View {
                         }
                     }
                     separator
+                    SelectionRow(icon:"speedometer",label:"Mode") {
+                        Picker("Stream mode",selection:Binding(get:{device.mode},set:{ mode in model.update { $0.streamMode=mode } })) {
+                            ForEach(StreamMode.allCases,id:\.self) { mode in Text(mode.title).tag(mode) }
+                        }
+                    }
+                    separator
                     SelectionRow(icon:"gauge.with.dots.needle.67percent",label:"Frame rate") {
                         Picker("Frame rate",selection:Binding(get:{device.fps},set:{ value in model.update { $0.fpsLimit = value } })) {
                             ForEach([30,60,90,120],id:\.self) { rate in Text("Up to \(rate) fps").tag(rate).disabled(rate > hostCap(device)) }
@@ -326,7 +332,7 @@ struct Home: View {
                         }
                     }
                 }.padding(.vertical,4).modifier(WorkspaceSurface(radius:15)).disabled(phase != nil)
-                Text(phase != nil ? "Disconnect to change stream settings." : device.fps > hostCap(device) ? "This display supports up to \(hostCap(device)) fps." :
+                Text(phase != nil ? "Change mode inside the session; reconnect for other settings." : device.fps > hostCap(device) ? "This display supports up to \(hostCap(device)) fps." :
                      "Stream limits don’t change the remote desktop’s resolution.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             }

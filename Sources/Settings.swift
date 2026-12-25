@@ -15,8 +15,11 @@ import ApplicationServices
         flags.intersection([.maskControl,.maskAlternate]).isEmpty
     }
     func start() -> Bool {
-        if port != nil { return true }
-        guard AXIsProcessTrusted() else { return false }
+        if let port {
+            if CGEvent.tapIsEnabled(tap:port) { return true }
+            stop()
+        }
+        guard AXIsProcessTrusted(), !TabPermissionEnvironment.readOnlyVolume(Bundle.main.bundleURL) else { return false }
         let handler: CGEventTapCallBack = { _, type, event, context in
             let pass = Unmanaged.passUnretained(event)
             guard let context else { return pass }
@@ -41,6 +44,7 @@ import ApplicationServices
         source = src
         CFRunLoopAddSource(CFRunLoopGetMain(),src,.commonModes)
         CGEvent.tapEnable(tap:tap,enable:true)
+        guard CGEvent.tapIsEnabled(tap:tap) else { stop(); return false }
         return true
     }
     func stop() {
@@ -97,10 +101,19 @@ extension App {
         toggle("Show performance details",details,#selector(toggleStats))
         menu.addItem(.separator())
         menu.addItem(.sectionHeader(title:"While Control is on"))
-        let needsSetup = !captureTabs && !AXIsProcessTrusted()
-        toggle(needsSetup ? "Set Up ⌘Tab Capture in System Settings…" : "Capture ⌘Tab",
-               captureTabs,#selector(toggleTabs))
+        let trusted = tabPermissionEnvironment.trusted() && !tabPermissionEnvironment.readOnlyBundle
+        toggle(trusted ? "Capture ⌘Tab" : "Set Up ⌘Tab Capture…",
+               trusted && captureTabs,#selector(toggleTabs))
         toggle("Use Ctrl for ⌘A, ⌘C, ⌘V and ⌘X on Linux and Windows",editingKeys,#selector(toggleEditing))
+        let permissionStatus: String
+        if !trusted { permissionStatus = "⌘Tab permission not granted · ordinary Control still works" }
+        else if !captureTabs { permissionStatus = "⌘Tab permission granted · capture off" }
+        else if tabMode(deviceKey) == "local" { permissionStatus = "⌘Tab configured to stay on this Mac" }
+        else { permissionStatus = "⌘Tab enabled · turn Control on in the focused session" }
+        menu.addItem(withTitle:permissionStatus,action:nil,keyEquivalent:"").isEnabled = false
+        let guide = menu.addItem(withTitle:"⌘Tab Permission Help…",action:#selector(showTabPermissionGuide),keyEquivalent:"")
+        guide.target = self
+
         if tabCaptureIssue {
             menu.addItem(withTitle:"⌘Tab stays on this Mac · ordinary Control is available",
                          action:nil,keyEquivalent:"").isEnabled = false
@@ -163,18 +176,37 @@ extension App {
     @objc func toggleEditing() { setDevicePreference("editingKeys",!editingKeys) }
     @objc func queueAppSwitch() { sendSwitchAfterMenu = true }
     @objc func toggleTabs() {
-        chooseTabCapture(trusted:AXIsProcessTrusted()) {
-            // Only a deliberate Settings menu choice opens Privacy settings.
-            // Never combine a system consent prompt with another Settings pane.
-            NSWorkspace.shared.open(URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
+        chooseTabCapture(trusted:tabPermissionEnvironment.trusted() && !tabPermissionEnvironment.readOnlyBundle) {
+            showTabPermissionGuide()
         }
     }
     func chooseTabCapture(trusted:Bool, openSetup:() -> Void) {
+        // A saved preference from an older app signature is not proof of permission.
+        guard trusted else {
+            setDevicePreference("captureTabs",false)
+            tabCaptureIssue = true; openSetup(); return
+        }
         if captureTabs { setDevicePreference("captureTabs",false); tabCaptureIssue = false; return }
-        guard trusted else { tabCaptureIssue = true; openSetup(); return }
         tabCaptureIssue = false
         setDevicePreference("captureTabs",true)
     }
+    @objc func showTabPermissionGuide() {
+        guard !terminating, win.attachedSheet == nil, tabPermissionGuide == nil else { return }
+        disarm()
+        let key = preferenceKey("captureTabs")
+        let guide = TabPermissionGuide(environment:tabPermissionEnvironment,enable:{ [weak self] in
+            guard let self, !self.terminating, self.preferenceKey("captureTabs") == key,
+                  self.tabPermissionEnvironment.trusted(), !self.tabPermissionEnvironment.readOnlyBundle else { return false }
+            self.setDevicePreference("captureTabs",true)
+            self.tabCaptureIssue = false
+            // Do not silently restore remote input; Control remains off.
+            self.gear.toolTip = "Settings · ⌘Tab enabled; turn Control on in the focused session."
+            return true
+        },dismiss:{ [weak self] in self?.tabPermissionGuide = nil })
+        tabPermissionGuide = guide
+        guide.present(on:win)
+    }
+    func closeTabPermissionGuide() { tabPermissionGuide?.close() }
     func captureFailed() {
         tabCapture.stop()
         if screen.input.enabled { screen.input.releaseAll() }

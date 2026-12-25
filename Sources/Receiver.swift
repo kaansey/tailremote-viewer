@@ -2,6 +2,7 @@
 // Based on TailRemote v2.4.0 BlackBoxReceiverPeer.swift and web/session.js.
 import Foundation
 import WebRTC
+import RTCAudioDeviceSupport
 
 struct ViewerError: LocalizedError {
     let errorDescription: String?
@@ -24,7 +25,7 @@ final class Host: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
         completionHandler(nil)
     }
 
-    @MainActor func request(_ device:Device, _ path: String, _ method: String = "GET", _ body: [String:Any]? = nil) async throws -> [String:Any] {
+    static func makeRequest(_ device:Device, _ path:String, _ method:String, _ body:[String:Any]?) throws -> URLRequest {
         let origin = try device.normalized().origin
         guard let url = URL(string:origin+path) else { throw ViewerError("Invalid host") }
         var req = URLRequest(url:url)
@@ -34,6 +35,11 @@ final class Host: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
             req.httpBody = try JSONSerialization.data(withJSONObject: body)
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
+        return req
+    }
+
+    @MainActor func request(_ device:Device, _ path: String, _ method: String = "GET", _ body: [String:Any]? = nil) async throws -> [String:Any] {
+        let req=try Self.makeRequest(device,path,method,body)
         let (data, response) = try await client.data(for: req)
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200...299).contains(code) else { throw ViewerError("TailRemote returned HTTP \(code)") }
@@ -62,10 +68,11 @@ final class Host: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
 }
 
 final class Receiver: NSObject, RTCPeerConnectionDelegate, RTCDataChannelDelegate {
+    static let playbackDevice = PlaybackOnlyAudioDevice()
     static let factory: RTCPeerConnectionFactory = {
         RTCInitializeSSL()
         RTCSetMinDebugLogLevel(.error)
-        let f = RTCPeerConnectionFactory(encoderFactory: nil, decoderFactory: ReceiverVideoDecoderFactory())
+        let f = RTCPeerConnectionFactory(encoderFactory:nil,decoderFactory:ReceiverVideoDecoderFactory(),audioDevice:playbackDevice)
         let options = RTCPeerConnectionFactoryOptions()
         options.ignoreVPNNetworkAdapter = false
         options.ignoreLoopbackNetworkAdapter = true
@@ -73,6 +80,14 @@ final class Receiver: NSObject, RTCPeerConnectionDelegate, RTCDataChannelDelegat
         return f
     }()
     private var pc: RTCPeerConnection!
+    private var audioTransceiver:RTCRtpTransceiver?
+    private var audioTrack:RTCAudioTrack?
+    private var audioNegotiated=false
+    private var wantsAudio=false
+    private(set) var audioState:RemoteAudioState = .muted
+    private(set) var displayFPSCap=60
+    private(set) var streamMode:StreamMode = .maxxing
+    var onAudioState:((RemoteAudioState)->Void)?
     private var input: RTCDataChannel?
     private var mouse: RTCDataChannel?
     private var track: RTCVideoTrack?
@@ -89,6 +104,7 @@ final class Receiver: NSObject, RTCPeerConnectionDelegate, RTCDataChannelDelegat
     var state: RTCPeerConnectionState { pc.connectionState }
 
     let device:Device
+    var currentDisplayID = ""
     private(set) var platform:RemoteOS = .unknown
     private(set) var targetFPS = 60
     private var hostWindow = RateWindow()
@@ -120,6 +136,7 @@ final class Receiver: NSObject, RTCPeerConnectionDelegate, RTCDataChannelDelegat
     init(sink: RTCVideoRenderer, device:Device) {
         self.device = device
         self.sink = sink
+        self.streamMode=device.mode
         super.init()
     }
 
@@ -130,7 +147,9 @@ final class Receiver: NSObject, RTCPeerConnectionDelegate, RTCDataChannelDelegat
         print("Remote OS",platform.title)
         routes = addresses
         let (display,codec) = try status.select(device)
-        targetFPS = min(device.fps,display.fpsCap)
+        currentDisplayID = display.id
+        displayFPSCap=display.fpsCap
+        targetFPS = device.mode.fps(saved:device.fps,hostCap:display.fpsCap)
         print("Selected",codec,"stream limit",device.size.title,"target fps",targetFPS)
         let config = RTCConfiguration()
         config.sdpSemantics = .unifiedPlan
@@ -176,6 +195,116 @@ final class Receiver: NSObject, RTCPeerConnectionDelegate, RTCDataChannelDelegat
         try await peer.setRemoteDescription(RTCSessionDescription(type: .answer, sdp: remote))
     }
 
+    @MainActor func updateStreamMode(_ mode:StreamMode) async throws {
+        guard !closed, ready, let id else { throw ViewerError("Session not ready") }
+        let selected=currentDisplayID
+        // The live display selector may have changed refresh capabilities.
+        // Refresh the actual selected monitor, not the original saved display.
+        let raw=try await Host.shared.request(device,"/api/status")
+        let cap=try StreamMode.currentDisplayCap(raw,id:selected)
+        guard !closed, self.id == id, selected == currentDisplayID, !Task.isCancelled else { throw CancellationError() }
+        _ = try await Host.shared.request(device,"/api/sessions/"+id+"/stream","POST",
+                                          mode.update(saved:device.fps,hostCap:cap))
+        guard !closed, self.id == id, selected == currentDisplayID else { throw CancellationError() }
+        displayFPSCap=cap
+        streamMode=mode
+        targetFPS=mode.fps(saved:device.fps,hostCap:cap)
+    }
+
+    @MainActor private func publishAudio(_ value:RemoteAudioState) {
+        audioState=value
+        onAudioState?(value)
+    }
+    private func localMute(_ track:RTCAudioTrack?) {
+        track?.source.volume=0
+        track?.isEnabled=false
+    }
+    @MainActor private func unmuteTrack() {
+        guard !closed,wantsAudio,audioNegotiated,let audioTrack else { return }
+        guard !Self.playbackDevice.hasOutputFailure else {
+            wantsAudio=false
+            localMute(audioTrack)
+            publishAudio(.unavailable("Local audio output could not start"))
+            return
+        }
+        audioTrack.source.volume=1
+        audioTrack.isEnabled=true
+        publishAudio(.enabled)
+    }
+
+    static func addReceiveOnlyAudio(to peer:RTCPeerConnection) throws -> RTCRtpTransceiver {
+        let direction=RTCRtpTransceiverInit()
+        direction.direction = .recvOnly
+        guard let audio=peer.addTransceiver(of:.audio,init:direction),audio.sender.track == nil else {
+            throw ViewerError("Receive-only audio is unavailable")
+        }
+        let track=audio.receiver.track as? RTCAudioTrack
+        track?.source.volume=0
+        track?.isEnabled=false
+        return audio
+    }
+
+    @MainActor func setRemoteSound(_ enable:Bool) async {
+        guard !closed, ready, let id, let pc else { return }
+        if !enable {
+            wantsAudio=false
+            localMute(audioTrack)
+            publishAudio(.muted)
+            return
+        }
+        guard audioState != .requesting else { return }
+        if case .unavailable = audioState { return }
+        wantsAudio=true
+        if audioNegotiated {
+            unmuteTrack()
+            return
+        }
+        publishAudio(.requesting)
+        var offered=false
+        do {
+            let audio=try Self.addReceiveOnlyAudio(to:pc)
+            audioTransceiver=audio
+            let localTrack=audio.receiver.track as? RTCAudioTrack
+            localMute(localTrack)
+            let constraints=RTCMediaConstraints(mandatoryConstraints:nil,optionalConstraints:nil)
+            let offer=try await pc.offer(for:constraints)
+            guard !closed else { return }
+            let stereo=RTCSessionDescription(type:.offer,sdp:AudioSDP.stereoOffer(offer.sdp))
+            try await pc.setLocalDescription(stereo)
+            offered=true
+            guard !closed else { return }
+            let sdp=stereo.sdp.components(separatedBy:"\r\n").filter { !$0.hasPrefix("a=candidate:") }.joined(separator:"\r\n")
+            let answer=try await Host.shared.request(device,"/api/sessions/"+id+"/audio","POST",["sdp":sdp])
+            guard !closed,self.id == id else { return }
+            guard let remote=answer["sdp"] as? String else { throw ViewerError("Host did not return an audio answer") }
+            try Host.validate(remote,routes:routes)
+            guard AudioSDP.canReceive(remote) else { throw ViewerError("Host did not accept audio playback") }
+            try await pc.setRemoteDescription(RTCSessionDescription(type:.answer,sdp:remote))
+            guard !closed else { return }
+            audioNegotiated=true
+            if audioTrack == nil { audioTrack=audio.receiver.track as? RTCAudioTrack }
+            guard audioTrack != nil else { throw ViewerError("Host did not provide an audio track") }
+            unmuteTrack()
+        } catch {
+            wantsAudio=false
+            localMute(audioTrack)
+            if offered && !closed && pc.signalingState == .haveLocalOffer {
+                // Leave the existing video session stable if the host rejects
+                // optional audio. A failed rollback is surfaced, not hidden.
+                do { try await pc.setLocalDescription(RTCSessionDescription(type:.rollback,sdp:"")) }
+                catch { if !closed { publishAudio(.unavailable("Audio negotiation failed; reconnect to retry")) }; return }
+            }
+            if !closed { publishAudio(.unavailable("Host audio not available; reconnect to retry")) }
+        }
+    }
+
+    @MainActor func checkAudioOutput() {
+        if audioState == .enabled && Self.playbackDevice.hasOutputFailure {
+            wantsAudio=false; localMute(audioTrack)
+            publishAudio(.unavailable("Local audio output failed"))
+        }
+    }
+
     func control(_ message: String) -> Bool {
         guard ready, ["video-ready","request-keyframe"].contains(message) else { return false }
         return input?.sendData(RTCDataBuffer(data: Data(message.utf8), isBinary: false)) == true
@@ -206,6 +335,11 @@ final class Receiver: NSObject, RTCPeerConnectionDelegate, RTCDataChannelDelegat
 
     func close() {
         closed = true
+        wantsAudio=false
+        localMute(audioTrack)
+        audioTrack=nil
+        audioTransceiver=nil
+        onAudioState=nil
         track?.remove(sink)
         track = nil
         input?.delegate = nil
@@ -241,6 +375,17 @@ final class Receiver: NSObject, RTCPeerConnectionDelegate, RTCDataChannelDelegat
     }
 
     func peerConnection(_ p: RTCPeerConnection, didAdd receiver: RTCRtpReceiver, streams: [RTCMediaStream]) {
+        if let audio = receiver.track as? RTCAudioTrack {
+            // Never play a remote track simply because it arrived. A separate
+            // deliberate speaker action must authorize this receiver's playout.
+            localMute(audio)
+            DispatchQueue.main.async { [weak self] in
+                guard let self, !self.closed, self.audioTransceiver?.receiver.receiverId == receiver.receiverId else { return }
+                self.audioTrack=audio
+                self.unmuteTrack()
+            }
+            return
+        }
         guard let t = receiver.track as? RTCVideoTrack else { return }
         DispatchQueue.main.async { [weak self] in
             guard let self, !self.closed else { return }
