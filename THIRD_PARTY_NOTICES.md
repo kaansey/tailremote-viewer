@@ -21,3 +21,6 @@ The release includes the macOS framework (arm64 and x86_64 slices) from stasel/W
 - BSD 3-Clause notices: [ThirdParty/WebRTC-LICENSE.md](ThirdParty/WebRTC-LICENSE.md), [ThirdParty/WebRTC-BSD.txt](ThirdParty/WebRTC-BSD.txt).
 
 The viewer does not include TailRemote's host binaries or automatically install any host, Tailscale, or dependencies other than the pinned runtime framework in the app bundle.
+
+### Custom WebRTC audio device declaration
+The M158 macOS framework implements the custom audio-device protocol but omits its declaration header. ThirdParty/AudioDeviceSupport/RTCAudioDevice.h is copied from TailRemote v2.4.0 (macos/Sources/RTCAudioDeviceSupport/include/RTCAudioDevice.h), originally copyright WebRTC project authors; its BSD license is alongside the header. The viewer's CoreAudio adapter is output-only and never uses a microphone.

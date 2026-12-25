@@ -18,7 +18,7 @@ if [[ "${VIEWER_PREVIEW:-0}" == 1 ]]; then
 fi
 dir="$app/Contents"
 mkdir -p "$dir"/{MacOS,Resources,Frameworks}
-swiftc -swift-version 5 -target arm64-apple-macos14.0 -O -whole-module-optimization -F "$sdk" -framework WebRTC -Xlinker -rpath -Xlinker @executable_path/../Frameworks Sources/*.swift -o "$dir/MacOS/TailRemoteViewer"
+swiftc -swift-version 5 -target arm64-apple-macos14.0 -O -whole-module-optimization -F "$sdk" -I ThirdParty/AudioDeviceSupport -framework WebRTC -Xlinker -rpath -Xlinker @executable_path/../Frameworks Sources/*.swift -o "$dir/MacOS/TailRemoteViewer"
 cp Info.plist "$dir/"
 cp Resources/Relay.icns "$dir/Resources/"
 if [[ "${VIEWER_PREVIEW:-0}" == 1 ]]; then
@@ -26,7 +26,8 @@ if [[ "${VIEWER_PREVIEW:-0}" == 1 ]]; then
 fi
 cp LICENSE README.md CHANGELOG.md RELEASE.md THIRD_PARTY_NOTICES.md "$dir/Resources/"
 mkdir -p "$dir/Resources/ThirdParty"
-cp ThirdParty/* "$dir/Resources/ThirdParty/"
+find ThirdParty -maxdepth 1 -type f -exec cp {} "$dir/Resources/ThirdParty/" \;
+cp ThirdParty/AudioDeviceSupport/LICENSE "$dir/Resources/ThirdParty/AudioDeviceSupport-LICENSE.txt"
 ditto "$sdk/WebRTC.framework" "$dir/Frameworks/WebRTC.framework"
 identity="${VIEWER_SIGN_IDENTITY:--}"
 codesign --force --sign "$identity" "$dir/Frameworks/WebRTC.framework"

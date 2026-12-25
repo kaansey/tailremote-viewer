@@ -8,9 +8,9 @@
 
 Connect to your own TailRemote hosts over Tailscale, without opening a browser.
 
-**Latest downloadable version: v0.7.1 · macOS / Apple Silicon (arm64)**
+**Latest downloadable version: v0.7.2 · macOS / Apple Silicon (arm64)**
 
-[**Download DMG for macOS (Apple Silicon)**](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.1/TailRemote-Viewer-0.7.1-macOS-arm64.dmg) · [DMG SHA-256](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.1/TailRemote-Viewer-0.7.1-macOS-arm64.dmg.sha256) · [ZIP alternative](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.1/TailRemote-Viewer-0.7.1-macOS-arm64.zip) · [ZIP SHA-256](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.1/TailRemote-Viewer-0.7.1-macOS-arm64.sha256) · [Releases](https://github.com/kaansey/tailremote-viewer/releases) · [Build from source](#build-from-source)
+[**Download DMG for macOS (Apple Silicon)**](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.2/TailRemote-Viewer-0.7.2-macOS-arm64.dmg) · [DMG SHA-256](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.2/TailRemote-Viewer-0.7.2-macOS-arm64.dmg.sha256) · [ZIP alternative](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.2/TailRemote-Viewer-0.7.2-macOS-arm64.zip) · [ZIP SHA-256](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.2/TailRemote-Viewer-0.7.2-macOS-arm64.sha256) · [Releases](https://github.com/kaansey/tailremote-viewer/releases) · [Build from source](#build-from-source)
 
 </div>
 
@@ -26,6 +26,8 @@ Connect to your own TailRemote hosts over Tailscale, without opening a browser.
 
 ![Compact control toolbar in light mode](docs/compact-light.png)
 
+![Optional Command–Tab permission guide](docs/cmdtab-guide.png)
+
 </details>
 
 > This is an independent, unofficial viewer, not the TailRemote host or an official distribution from the TailRemote project. This early release is under active development.
@@ -35,8 +37,11 @@ Connect to your own TailRemote hosts over Tailscale, without opening a browser.
 - Native SwiftUI/AppKit interface, saved devices and independent windows for different remote hosts.
 - WebRTC HEVC/H.264 video, hardware decoding on supported streams, Metal rendering and per-device stream settings.
 - Keyboard/mouse control with focus isolation; optional **Start sessions with Control on** (off by default).
-- Optional Command–Tab remapping, a permission-free menu command, and input-backpressure handling.
+- Guided, optional Command–Tab capture with permission status, a permission-free menu command, and input-backpressure handling.
 - Native file/folder sending with destination confirmation, progress and cancellation.
+- In-session display switching and host-capability-aware Retina/virtual-display controls.
+- Per-session remote speaker mute/unmute (receive-only; starts muted, requests audio only after an explicit click). No microphone capture.
+- Maxxing and Data Saver stream modes, saved per device. Data Saver requests up to 30 fps and a 3 Mbps video bitrate cap; Maxxing restores the saved frame-rate ceiling and requests automatic bitrate. Neither changes the remote desktop resolution.
 - Compact connection/control status, fullscreen, settings and performance details.
 
 See [CHANGELOG.md](CHANGELOG.md) for release history, benchmark results and testing limits.
@@ -45,7 +50,7 @@ See [CHANGELOG.md](CHANGELOG.md) for release history, benchmark results and test
 
 **Requirements:** an Apple Silicon Mac (macOS 14 or newer), Tailscale on your Mac, and a reachable [TailRemote](https://github.com/LewisOrton/tailremote) host. The viewer was tested against TailRemote v2.4.0; other hosts and versions may vary. Intel Macs are not included in this release.
 
-1. Download the [Apple Silicon DMG](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.1/TailRemote-Viewer-0.7.1-macOS-arm64.dmg) and open the disk image.
+1. Download the [Apple Silicon DMG](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.2/TailRemote-Viewer-0.7.2-macOS-arm64.dmg) and open the disk image.
 2. Drag **TailRemote Viewer** onto the **Applications** folder shortcut, then eject the disk image. If using the ZIP instead, extract it and copy the app to Applications.
 3. Open the installed app from Applications. See the first-launch guidance above and the DMG’s START HERE instructions. On a first launch, the device library is empty.
 4. Paste the host's private HTTPS Tailscale address, for example `https://workstation.example.ts.net:7443`.
@@ -63,17 +68,23 @@ See [CHANGELOG.md](CHANGELOG.md) for release history, benchmark results and test
 
 Focused mouse and keyboard forwarding needs no device-control grant. Global Command–Tab capture is optional.
 
-1. In a viewer session, open the settings gear and choose **Set Up ⌘Tab Capture in System Settings…** if shown.
-2. In macOS **Privacy & Security → Device Control and Data Access** (Accessibility on older macOS), find **TailRemote Viewer**, not the separate TailRemote host. If Viewer is missing, use **+** and select the installed `TailRemote Viewer.app` (normally in Applications); turn its switch on. Approve only if you want the optional global shortcut.
-3. Return to the viewer settings gear and enable **Capture ⌘Tab**. If the OS asks to restart the app, follow that prompt.
+1. In a viewer session, open the settings gear and choose **Set Up ⌘Tab Capture…** or **⌘Tab Permission Help…**.
+2. Choose **Request macOS Permission**. If no prompt appears, choose **Open System Settings** and go to **Privacy & Security → Device Control and Data Access** (Accessibility on older macOS). Find **TailRemote Viewer**, not the separate TailRemote host. If Viewer is missing, use **+** and select the exact installed app shown in the guide (normally `/Applications/TailRemote Viewer.app`); **Reveal Viewer in Finder** helps locate it. Turn its switch on only if you want optional global shortcut capture. Eject the installer disk image first.
+3. Return to the guide, choose **Check Permission**, then **Enable Capture** when macOS reports permission granted. Turn **Control** on in the focused session. If the OS asks to restart the app, follow that prompt.
 
-An ad-hoc signed update may need a fresh grant or removal/re-addition of the exact updated Viewer entry. If you skip this, ordinary Control and **Send App Switch to Remote (no permission needed)** still work.
+The guide checks permission without repeatedly prompting; only your explicit request can trigger a system prompt. An ad-hoc signed update may need a fresh grant or removal/re-addition of the exact updated Viewer entry. If you skip this, ordinary Control and **Send App Switch to Remote (no permission needed)** still work.
 
-File/folder sending is Mac-to-host only; nested folders and empty directories are retained. Hidden descendants, symlinks and special entries are excluded. Cancel stops further sends; accepted files may remain. Remote audio, clipboard sync, reverse downloads and live monitor switching are not implemented. Multi-host windows have passed synthetic tests, not simultaneous live physical-host testing.
+The **Displays** toolbar button lists monitors reported by the host. Select a different display, or confirm a supported Retina scale / virtual-display change. These controls affect the remote host. Support depends on the platform and advertised host capabilities: Linux allows resize/removal only for a virtual output created in this session, Windows virtual displays require an already-enabled driver, and macOS physical displays can use only reported modes. Switch away before removing a virtual display. Display operations release Control; enable it again after verifying the selected display. If a switch cannot be confirmed, Control remains off until you select a display successfully or reconnect.
+
+File/folder sending is Mac-to-host only; nested folders and empty directories are retained. Hidden descendants, symlinks and special entries are excluded. Cancel stops further sends; accepted files may remain. Remote audio is experimental: receive-only stereo SDP, request safety and native control states were tested offline, but audible playback and live renegotiation have not yet been verified. Unsupported audio is disabled for that session. Clipboard sync and reverse downloads remain unsupported. Multi-host windows and the new display controls have passed synthetic tests, not simultaneous live physical-host or live display-change testing.
+
+## Remote sound and stream mode
+
+Use the speaker button to request sound from the connected host. Every new connection starts muted and has no negotiated audio track. Unmuting requests the upstream receive-only audio endpoint. Muting again silences local playback for that window; it does not stop the host’s negotiated audio transport. No microphone is opened. Use the Mode button to switch between Maxxing and Data Saver while connected; the selection is saved only after the sender acknowledges the update. Data Saver requests up to 30 fps and a 3 Mbps video cap; Maxxing honors your saved frame-rate ceiling and the currently selected display's reported refresh limit and requests automatic bitrate. Neither changes the remote desktop resolution. The mode menu releases Control; re-enable Control afterwards. Live monitor changes and sound/stream updates are serialized to avoid conflicting requests.
 
 ## Build from source
 
-The source for this release, including build scripts, is the [matching source tag](https://github.com/kaansey/tailremote-viewer/tree/v0.7.1).
+The source for this release, including build scripts, is the [matching source tag](https://github.com/kaansey/tailremote-viewer/tree/v0.7.2).
 
 Install Apple's Command Line Tools if needed:
 
@@ -86,7 +97,7 @@ Clone the repo and build the native arm64 app:
 ```sh
 git clone https://github.com/kaansey/tailremote-viewer.git
 cd tailremote-viewer
-git checkout v0.7.1
+git checkout v0.7.2
 bash build.sh
 open "TailRemote Viewer.app"
 ```

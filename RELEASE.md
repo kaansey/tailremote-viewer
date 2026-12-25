@@ -2,7 +2,7 @@
 
 ## Release checklist
 
-Every published app update must keep this README's **Latest downloadable version**, version-specific download links and changelog in sync with the actual available release.
+Every published app update must keep the README's **Latest downloadable version**, version-specific download links and changelog in sync with the actual available release.
 
 1. Bump the bundle version and document user-visible changes and any testing limits.
 2. Build from the release source, run the regression fixtures, and verify the app signature and archive contents.
@@ -17,8 +17,8 @@ From this checkout, supply the already verified release ZIP and its matching pub
 
 ```sh
 bash Packaging/build-dmg.sh \
-  /path/to/TailRemote-Viewer-0.7.1-macOS-arm64.zip \
-  /path/to/TailRemote-Viewer-0.7.1-macOS-arm64.sha256 \
+  /path/to/TailRemote-Viewer-0.7.2-macOS-arm64.zip \
+  /path/to/TailRemote-Viewer-0.7.2-macOS-arm64.sha256 \
   /path/to/output
 ```
 
