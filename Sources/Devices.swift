@@ -1,0 +1,195 @@
+// SPDX-License-Identifier: AGPL-3.0
+import Foundation
+import Darwin
+
+enum StreamSize: String, Codable, CaseIterable {
+    case native, p540, p720, p900, p1080, p1440, p2160
+    var dimensions: (Int,Int)? {
+        switch self {
+        case .native: return nil
+        case .p540: return (960,540)
+        case .p720: return (1280,720)
+        case .p900: return (1600,900)
+        case .p1080: return (1920,1080)
+        case .p1440: return (2560,1440)
+        case .p2160: return (3840,2160)
+        }
+    }
+    var title: String {
+        guard let (w,h) = dimensions else { return "Native" }
+        return "\(w) × \(h)"
+    }
+}
+
+struct Device: Codable, Identifiable, Equatable {
+    var id = UUID()
+    var name = ""
+    var origin = ""
+    var display = ""
+    var size = StreamSize.native
+    var codec = "Auto"
+    // Older device libraries have no frame-rate setting.
+    var fpsLimit: Int?
+    var fps: Int {
+        guard let limit = fpsLimit, [30,60,90,120].contains(limit) else { return 60 }
+        return limit
+    }
+
+    func normalized() throws -> Device {
+        var item = self
+        var raw = origin.trimmingCharacters(in:.whitespacesAndNewlines).lowercased()
+        if !raw.contains("://") { raw = "https://" + raw }
+        if raw.hasSuffix("/") { raw.removeLast() }
+        guard raw.range(of: #"^https://[a-z0-9-]+(?:\.[a-z0-9-]+)+\.ts\.net(?::[0-9]{1,5})?$"#,options:.regularExpression) != nil,
+              let url = URLComponents(string: raw), let host = url.host, host.count <= 253,
+              host.split(separator:".").allSatisfy({ $0.count <= 63 && !$0.hasPrefix("-") && !$0.hasSuffix("-") }),
+              (1...65535).contains(url.port ?? 7443) else {
+            throw ViewerError("Use the device’s HTTPS address, like mac.example.ts.net:7443. Omit paths and sign-in links.")
+        }
+        let port = url.port ?? 7443
+        item.origin = "https://\(host):\(port)"
+        item.name = name.trimmingCharacters(in:.whitespacesAndNewlines)
+        if item.name.isEmpty { item.name = String(host.prefix(while: { $0 != "." })) }
+        guard item.name.count <= 64 && item.name.rangeOfCharacter(from:.controlCharacters) == nil else {
+            throw ViewerError("Use a device name of up to 64 characters.")
+        }
+        return item
+    }
+
+    func offer(_ sdp:String, display:RemoteDisplay, codec:String) -> [String:Any] {
+        var body: [String:Any] = ["displayID":display.id, "sdp":sdp, "codec":codec,
+                                  "fps":min(fps,display.fpsCap), "audio":false, "showCursor":false]
+        if let (wide,short) = size.dimensions {
+            let portrait = display.height > display.width
+            body["maxWidth"] = portrait ? short : wide
+            body["maxHeight"] = portrait ? wide : short
+        }
+        return body
+    }
+}
+
+struct RemoteDisplay: Identifiable {
+    let id: String
+    let name: String
+    let width: Int
+    let height: Int
+    let primary: Bool
+    let fpsCap: Int
+    var title: String { name + (width > 0 && height > 0 ? "  ·  \(width) × \(height)" : "") }
+    init?(_ raw:[String:Any]) {
+        guard let identifier = raw["id"] as? String, !identifier.isEmpty else { return nil }
+        id = identifier
+        name = raw["name"] as? String ?? id
+        width = raw["pixelWidth"] as? Int ?? raw["width"] as? Int ?? 0
+        height = raw["pixelHeight"] as? Int ?? raw["height"] as? Int ?? 0
+        primary = raw["primary"] as? Bool ?? false
+        let hz = (raw["refreshRate"] as? NSNumber)?.doubleValue ?? 60
+        fpsCap = hz >= 110 ? 120 : hz >= 82 ? 90 : 60
+    }
+}
+
+enum RemoteOS:String {
+    case linux, windows, macos, unknown
+    var title:String {
+        switch self {
+        case .linux: return "Linux"
+        case .windows: return "Windows"
+        case .macos: return "macOS"
+        case .unknown: return "Unidentified host"
+        }
+    }
+    var tabUsesMeta:Bool { self == .linux || self == .macos }
+    var ctrlEdits:Bool { self == .linux || self == .windows }
+    var metaName:String { self == .macos ? "Command" : self == .windows ? "Win" : "Super" }
+}
+struct HostStatus {
+    let platform:RemoteOS
+    let displays: [RemoteDisplay]
+    let codecs: [String]
+    let busy: Bool
+    init(_ raw:[String:Any]) throws {
+        guard let items = raw["displays"] as? [[String:Any]],
+              let count = raw["connections"] as? Int else { throw ViewerError("Unexpected TailRemote status response.") }
+        platform = RemoteOS(rawValue:(raw["platform"] as? String ?? "").lowercased()) ?? .unknown
+        displays = items.compactMap(RemoteDisplay.init)
+        codecs = raw["codecs"] as? [String] ?? ["H264"]
+        busy = count != 0
+    }
+    func select(_ device:Device) throws -> (RemoteDisplay,String) {
+        guard !busy else { throw ViewerError("Device busy. Disconnect the other viewer first.") }
+        let chosen = device.display.isEmpty ? (displays.first(where: { $0.primary }) ?? displays.first) :
+            displays.first(where: { $0.id == device.display })
+        guard let display = chosen else { throw ViewerError("Display unavailable. Refresh displays or choose Primary.") }
+        let codec = device.codec == "Auto" ? (codecs.contains("H265") ? "H265" : "H264") : device.codec
+        guard codecs.contains(codec) else { throw ViewerError("Codec unavailable. Select Automatic or H.264.") }
+        return (display,codec)
+    }
+}
+
+struct Library: Codable {
+    static let path = FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0]
+        .appendingPathComponent(Bundle.main.bundleIdentifier == "local.tailremote.NativeViewer.preview" ? "TailRemote Viewer Preview/devices.json" : "TailRemote Viewer/devices.json")
+    var devices: [Device] = []
+    var selected: UUID?
+    var current: Device? { devices.first(where: { $0.id == selected }) ?? devices.first }
+    mutating func save(_ device:Device) throws {
+        let item = try device.normalized()
+        guard !devices.contains(where: { $0.origin == item.origin && $0.id != item.id }) else {
+            throw ViewerError("This host is already in Devices.")
+        }
+        if let idx = devices.firstIndex(where:{ $0.id == item.id }) { devices[idx] = item }
+        else { devices.append(item) }
+        selected = item.id
+    }
+    mutating func remove(_ id:UUID) {
+        devices.removeAll { $0.id == id }
+        if selected == id { selected = devices.first?.id }
+    }
+    static func read(from file:URL) throws -> Library {
+        guard FileManager.default.fileExists(atPath:file.path) else { return Library() }
+        let saved = try JSONDecoder().decode(Library.self,from:Data(contentsOf:file))
+        var verified = Library()
+        for d in saved.devices { try verified.save(d) }
+        verified.selected = saved.selected
+        return verified
+    }
+    func write(to file:URL) throws {
+        try FileManager.default.createDirectory(at:file.deletingLastPathComponent(),withIntermediateDirectories:true)
+        try JSONEncoder().encode(self).write(to:file,options:.atomic)
+    }
+}
+
+enum Tailnet {
+    static func allowed(_ text:String) -> Bool {
+        var ip = in_addr()
+        if inet_pton(AF_INET,text,&ip) == 1 {
+            return UInt32(bigEndian:ip.s_addr) & 0xffc00000 == 0x64400000
+        }
+        var ip6 = in6_addr()
+        guard inet_pton(AF_INET6,text,&ip6) == 1 else { return false }
+        return withUnsafeBytes(of:ip6) { $0.starts(with:[0xfd,0x7a,0x11,0x5c,0xa1,0xe0]) }
+    }
+
+    static func resolve(_ device:Device) async throws -> Set<String> {
+        let valid = try device.normalized()
+        guard let name = URL(string:valid.origin)?.host else { throw ViewerError("Invalid host") }
+        return try await Task.detached(priority:.userInitiated) {
+            var list: UnsafeMutablePointer<addrinfo>?
+            guard getaddrinfo(name,nil,nil,&list) == 0, let head = list else {
+                throw ViewerError("Cannot resolve this device. Check Tailscale and the full host name.")
+            }
+            defer { freeaddrinfo(head) }
+            var ips = Set<String>()
+            var node: UnsafeMutablePointer<addrinfo>? = head
+            while let row = node?.pointee {
+                node = row.ai_next
+                var buf = [CChar](repeating:0,count:Int(NI_MAXHOST))
+                guard getnameinfo(row.ai_addr,row.ai_addrlen,&buf,socklen_t(buf.count),nil,0,NI_NUMERICHOST) == 0,
+                      allowed(String(cString:buf)) else { throw ViewerError("Device resolved outside Tailscale.") }
+                ips.insert(String(cString:buf))
+            }
+            guard !ips.isEmpty else { throw ViewerError("No Tailscale address found.") }
+            return ips
+        }.value
+    }
+}

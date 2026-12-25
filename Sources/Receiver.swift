@@ -1,0 +1,283 @@
+// SPDX-License-Identifier: AGPL-3.0
+// Based on TailRemote v2.4.0 BlackBoxReceiverPeer.swift and web/session.js.
+import Foundation
+import WebRTC
+
+struct ViewerError: LocalizedError {
+    let errorDescription: String?
+    init(_ text: String) { errorDescription = text }
+}
+
+final class Host: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    static let shared = Host()
+    private lazy var client: URLSession = {
+        let c = URLSessionConfiguration.ephemeral
+        c.urlCache = nil
+        c.urlCredentialStorage = nil
+        c.httpCookieStorage = nil
+        c.timeoutIntervalForResource = 10
+        return URLSession(configuration: c, delegate: self, delegateQueue: nil)
+    }()
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+
+    @MainActor func request(_ device:Device, _ path: String, _ method: String = "GET", _ body: [String:Any]? = nil) async throws -> [String:Any] {
+        let origin = try device.normalized().origin
+        guard let url = URL(string:origin+path) else { throw ViewerError("Invalid host") }
+        var req = URLRequest(url:url)
+        req.httpMethod = method
+        req.setValue(origin, forHTTPHeaderField: "Origin")
+        if let body {
+            req.httpBody = try JSONSerialization.data(withJSONObject: body)
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        let (data, response) = try await client.data(for: req)
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200...299).contains(code) else { throw ViewerError("TailRemote returned HTTP \(code)") }
+        if data.isEmpty || method == "DELETE" { return [:] }
+        guard let json = try JSONSerialization.jsonObject(with: data) as? [String:Any] else {
+            throw ViewerError("Invalid host response")
+        }
+        return json
+    }
+
+    @MainActor static func inspect(_ device:Device) async throws -> (HostStatus,Set<String>) {
+        let routes = try await Tailnet.resolve(device)
+        try Task.checkCancellation()
+        let info = try await shared.request(device,"/api/status")
+        return (try HostStatus(info),routes)
+    }
+
+    // Only the pinned host UDP candidate is allowed. No STUN or TURN servers.
+    static func validate(_ answer: String, routes:Set<String>) throws {
+        let candidates = answer.components(separatedBy: .newlines).filter { $0.hasPrefix("a=candidate:") }
+        guard !candidates.isEmpty, candidates.allSatisfy({ line in
+            let f = line.split(separator: " ")
+            return f.count >= 8 && f[2].lowercased() == "udp" && routes.contains(String(f[4])) && Tailnet.allowed(String(f[4])) && f[6] == "typ" && f[7] == "host"
+        }) else { throw ViewerError("Unexpected ICE route. Check the host’s tailnet address.") }
+    }
+}
+
+final class Receiver: NSObject, RTCPeerConnectionDelegate, RTCDataChannelDelegate {
+    static let factory: RTCPeerConnectionFactory = {
+        RTCInitializeSSL()
+        RTCSetMinDebugLogLevel(.error)
+        let f = RTCPeerConnectionFactory(encoderFactory: nil, decoderFactory: ReceiverVideoDecoderFactory())
+        let options = RTCPeerConnectionFactoryOptions()
+        options.ignoreVPNNetworkAdapter = false
+        options.ignoreLoopbackNetworkAdapter = true
+        f.setOptions(options)
+        return f
+    }()
+    private var pc: RTCPeerConnection!
+    private var input: RTCDataChannel?
+    private var mouse: RTCDataChannel?
+    private var track: RTCVideoTrack?
+    let sink: RTCVideoRenderer
+    var closed = false
+    var id: String?
+    var onFailure: ((String) -> Void)?
+    var onCursor: ((Bool?,String?) -> Void)?
+    var inputCount = 0
+    var ready: Bool { input?.readyState == .open }
+    var state: RTCPeerConnectionState { pc.connectionState }
+
+    let device:Device
+    private(set) var platform:RemoteOS = .unknown
+    private(set) var targetFPS = 60
+    private var hostWindow = RateWindow()
+    private var pendingMeasurement = false
+    private var sampleFailures = 0
+
+    // Read only this session’s cumulative frame count. A slow or unsupported
+    // stats endpoint cannot block WebRTC callbacks or the window.
+    @MainActor func pollHost() {
+        guard !closed, !pendingMeasurement, sampleFailures < 3, let id else { return }
+        pendingMeasurement = true
+        Task {
+            defer { pendingMeasurement = false }
+            let start = ProcessInfo.processInfo.systemUptime
+            let sample = try? await Host.shared.request(device,"/api/sessions/" + id + "/stats")
+            guard !closed else { return }
+            let finish = ProcessInfo.processInfo.systemUptime
+            guard let count = (sample?["framesEncoded"] as? NSNumber)?.intValue else {
+                sampleFailures += 1
+                return
+            }
+            sampleFailures = 0
+            hostWindow.observe(count,at:(start+finish)/2)
+        }
+    }
+
+    @MainActor var hostFPS:String { hostWindow.read(at:ProcessInfo.processInfo.systemUptime) }
+    private var routes = Set<String>()
+    init(sink: RTCVideoRenderer, device:Device) {
+        self.device = device
+        self.sink = sink
+        super.init()
+    }
+
+    @MainActor func connect() async throws {
+        let (status,addresses) = try await Host.inspect(device)
+        guard !closed else { return }
+        platform = status.platform
+        print("Remote OS",platform.title)
+        routes = addresses
+        let (display,codec) = try status.select(device)
+        targetFPS = min(device.fps,display.fpsCap)
+        print("Selected",codec,"stream limit",device.size.title,"target fps",targetFPS)
+        let config = RTCConfiguration()
+        config.sdpSemantics = .unifiedPlan
+        config.iceServers = []
+        config.tcpCandidatePolicy = .disabled
+        let constraints = RTCMediaConstraints(mandatoryConstraints: nil, optionalConstraints: nil)
+        guard let peer = Self.factory.peerConnection(with: config, constraints: constraints, delegate: self)
+        else { throw ViewerError("Cannot create WebRTC peer") }
+        pc = peer
+        let v = RTCRtpTransceiverInit()
+        v.direction = .recvOnly
+        guard let transceiver = peer.addTransceiver(of: .video, init: v) else { throw ViewerError("No receiver") }
+        let caps = Self.factory.rtpReceiverCapabilities(forKind: "video").codecs
+        let selected = caps.filter { $0.name.uppercased() == codec }
+        guard !selected.isEmpty else { throw ViewerError("\(codec) decoder unavailable") }
+        try transceiver.setCodecPreferences(selected + caps.filter { $0.name.lowercased() == "rtx" }, error: ())
+        let reliable = RTCDataChannelConfiguration()
+        reliable.isOrdered = true
+        input = peer.dataChannel(forLabel: "input", configuration: reliable)
+        guard let input else { throw ViewerError("Cannot create input channel") }
+        input.delegate = self
+        let lossy = RTCDataChannelConfiguration()
+        lossy.isOrdered = false
+        lossy.maxRetransmits = 0
+        mouse = peer.dataChannel(forLabel: "mouse", configuration: lossy)
+        let offer = try await peer.offer(for: constraints)
+        guard !closed else { return }
+        try await peer.setLocalDescription(offer)
+        // TailRTC is ICE-lite. As in the web client, send the initial SDP without
+        // LAN candidates. Connectivity checks go to the authenticated answer.
+        let sdp = offer.sdp.components(separatedBy: "\r\n").filter { !$0.hasPrefix("a=candidate:") }.joined(separator: "\r\n")
+        guard !closed else { return }
+        // A missing clientId keeps the Linux host from replacing a concurrent viewer.
+        let answer = try await Host.shared.request(device,"/api/offer","POST",
+                                                    device.offer(sdp,display:display,codec:codec))
+        guard let sid = answer["sessionID"] as? String, sid.range(of: "^[A-Za-z0-9_-]{1,64}$",options:.regularExpression) != nil
+        else { throw ViewerError("Missing session ID") }
+        id = sid
+        guard !closed else { await deleteSession(); return }
+        guard let remote = answer["sdp"] as? String else { throw ViewerError("Missing answer") }
+        try Host.validate(remote,routes:routes)
+        try await peer.setRemoteDescription(RTCSessionDescription(type: .answer, sdp: remote))
+    }
+
+    func control(_ message: String) -> Bool {
+        guard ready, ["video-ready","request-keyframe"].contains(message) else { return false }
+        return input?.sendData(RTCDataBuffer(data: Data(message.utf8), isBinary: false)) == true
+    }
+
+    func send(_ bytes: Data, hover: Bool) -> Bool {
+        guard !closed, ready else { return false }
+        let channel = hover && mouse?.readyState == .open ? mouse : input
+        if hover && (channel?.bufferedAmount ?? 0) > 1024 { return true }
+        let sent = channel?.sendData(RTCDataBuffer(data: bytes, isBinary: true)) == true
+        if sent { inputCount += 1 }
+        return sent
+    }
+
+    @MainActor func deleteSession() async {
+        guard let id else { return }
+        self.id = nil
+        do {
+            _ = try await Host.shared.request(device,"/api/sessions/" + id, "DELETE")
+            print("Session removed")
+        } catch { print("Session cleanup HTTP request failed") }
+    }
+
+    func close() {
+        closed = true
+        track?.remove(sink)
+        track = nil
+        input?.delegate = nil
+        input?.close()
+        mouse?.close()
+        pc?.delegate = nil
+        pc?.close()
+    }
+
+    func stats() async -> String {
+        guard let pc else { return "" }
+        let report = await pc.statistics().statistics
+        var route = "pending"
+        var video = ""
+        for stat in report.values {
+            let v = stat.values
+            func value(_ key: String) -> Double { (v[key] as? NSNumber)?.doubleValue ?? 0 }
+            if stat.type == "candidate-pair", v["nominated"] as? Bool == true,
+               let key = v["remoteCandidateId"] as? String, let dest = report[key]?.values {
+                let pinned = routes.contains(dest["ip"] as? String ?? "") && dest["candidateType"] as? String == "host"
+                route = (pinned ? "tailnet" : "unconfirmed") + String(format: " %.1f ms RTT", value("currentRoundTripTime")*1000)
+            }
+            if stat.type == "inbound-rtp", v["kind"] as? String == "video" {
+                let mime = report[v["codecId"] as? String ?? ""]?.values["mimeType"] as? String ?? "?"
+                let decode = 1000*value("totalDecodeTime")/max(1,value("framesDecoded"))
+                let jitter = 1000*value("jitterBufferDelay")/max(1,value("jitterBufferEmittedCount"))
+                video = String(format: "%@  %.2f ms decode  %.2f ms buffer  %.0f lost", mime,decode,jitter,value("packetsLost"))
+            }
+        }
+        return video + "  " + route
+    }
+
+    func peerConnection(_ p: RTCPeerConnection, didAdd receiver: RTCRtpReceiver, streams: [RTCMediaStream]) {
+        guard let t = receiver.track as? RTCVideoTrack else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, !self.closed else { return }
+            self.track = t
+            t.add(self.sink)
+        }
+    }
+    func peerConnection(_ p: RTCPeerConnection, didChange state: RTCPeerConnectionState) {
+        if state == .failed {
+            DispatchQueue.main.async { [weak self] in self?.onFailure?("Connection failed") }
+        }
+    }
+    func dataChannelDidChangeState(_ channel: RTCDataChannel) {
+        if channel.readyState == .closed {
+            DispatchQueue.main.async { [weak self] in self?.onFailure?("Input channel closed") }
+        }
+    }
+    func dataChannel(_ channel: RTCDataChannel, didReceiveMessageWith buffer: RTCDataBuffer) {
+        let b = buffer.data
+        guard buffer.isBinary, b.count >= 2 else { return }
+        if b[0] == 16 {
+            DispatchQueue.main.async { [weak self] in self?.onCursor?(b[1] != 0, nil) }
+        } else if b[0] == 17, Int(b[1])+2 == b.count {
+            let shape = String(data: b.dropFirst(2),encoding: .utf8)
+            DispatchQueue.main.async { [weak self] in self?.onCursor?(nil, shape) }
+        }
+    }
+    func peerConnection(_ p: RTCPeerConnection, didChange state: RTCSignalingState) {}
+    func peerConnection(_ p: RTCPeerConnection, didAdd stream: RTCMediaStream) {}
+    func peerConnection(_ p: RTCPeerConnection, didRemove stream: RTCMediaStream) {}
+    func peerConnectionShouldNegotiate(_ p: RTCPeerConnection) {}
+    func peerConnection(_ p: RTCPeerConnection, didChange state: RTCIceConnectionState) {}
+    func peerConnection(_ p: RTCPeerConnection, didChange state: RTCIceGatheringState) {}
+    func peerConnection(_ p: RTCPeerConnection, didGenerate candidate: RTCIceCandidate) {}
+    func peerConnection(_ p: RTCPeerConnection, didRemove candidates: [RTCIceCandidate]) {}
+    func peerConnection(_ p: RTCPeerConnection, didOpen dataChannel: RTCDataChannel) {}
+}
+
+struct RateWindow {
+    private var history: [(time:Double,total:Int)] = []
+    mutating func observe(_ count:Int, at time:Double) {
+        if let prev = history.last, count < prev.total || time <= prev.time { history.removeAll() }
+        history.append((time,count))
+        if history.count > 3 { history.removeFirst() }
+    }
+    func read(at time:Double) -> String {
+        guard let start = history.first, let end = history.last, end.time-start.time > 0.3,
+              time-end.time < 3 else { return "–" }
+        return String(format:"%.0f",Double(end.total-start.total)/(end.time-start.time))
+    }
+}
