@@ -28,13 +28,16 @@ https://github.com/kaansey/tailremote-viewer#build-from-source
 OPTIONAL COMMAND–TAB CAPTURE
 
 Ordinary focused keyboard and mouse control does not need this permission.
-In a session, open the viewer settings gear and choose "Set Up ⌘Tab Capture
-in System Settings…" if shown. In macOS Privacy & Security > Device Control
-and Data Access (Accessibility on older macOS), find TailRemote Viewer, not
-the separate TailRemote host. If Viewer is missing, use + to select the
-installed TailRemote Viewer.app (normally in Applications). Turn its switch
-on only if you want optional global shortcut capture. Return to the viewer
-settings gear and turn on Capture ⌘Tab. Restart if macOS asks.
+In a session, open the viewer settings gear and choose "Set Up ⌘Tab Capture…"
+or "⌘Tab Permission Help…". The native guide shows the exact installed
+Viewer path and the permission status. Click Request macOS Permission once.
+If no prompt appears, use Open System Settings > Privacy & Security > Device
+Control and Data Access (Accessibility on older macOS). Use + if needed to
+add the installed TailRemote Viewer.app, normally in Applications, NOT the
+separate TailRemote host or a copy inside this disk image. Reveal Viewer in
+Finder helps locate the exact app. Toggle on only if you want this feature.
+Return to the guide, Check Permission, then Enable Capture when granted.
+Finally turn Control on in the focused session. Restart if macOS asks.
 
 A new ad-hoc signed update may require granting permission again or
 re-adding the exact updated Viewer app entry. If you do not enable it,
