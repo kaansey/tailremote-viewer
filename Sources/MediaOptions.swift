@@ -1,23 +1,67 @@
 // SPDX-License-Identifier: AGPL-3.0
 import Foundation
 
+enum FrameRate: Int, CaseIterable {
+    case automatic = 0, fps30 = 30, fps60 = 60, fps90 = 90, fps120 = 120
+
+    var title: String { self == .automatic ? "Automatic" : "Up to \(rawValue) fps" }
+
+    // TailRemote accepts only these four rates. Allow fractional modes such
+    // as 59.94 and 119.88 Hz, and use 60 when refresh metadata is absent.
+    static func tier(_ hz: Double) -> Int {
+        guard hz.isFinite, hz > 0 else { return 60 }
+        return [120, 90, 60, 30].first { Double($0) <= hz.rounded() } ?? 30
+    }
+}
+
+// Keep the request and its eventual acknowledgement tied to the same screen
+// snapshot, even if the viewer window moves while the host is responding.
+struct StreamTarget {
+    let display: RemoteDisplay
+    let mode: StreamMode
+    let fps: Int
+
+    init(display: RemoteDisplay, mode: StreamMode, rate: FrameRate, viewerHz: Int) {
+        self.display = display
+        self.mode = mode
+        let ceiling = rate == .automatic
+            ? min(display.automaticCap, FrameRate.tier(Double(viewerHz)))
+            : min(display.fpsCap, rate.rawValue)
+        fps = mode == .dataSaver ? min(30, ceiling) : ceiling
+    }
+
+    // A monitor change must leave the session's bitrate and cursor alone.
+    var displayRequest: [String:Any] { ["displayId":display.id, "fps":fps] }
+    var modeRequest: [String:Any] {
+        ["fps":fps, "updateBitrate":true, "maxBitrateMbps":mode.bitrate.map { $0 as Any } ?? NSNull()]
+    }
+
+    func updateRequest(from current: StreamTarget, forceFPS:Bool = false) -> [String:Any]? {
+        if mode != current.mode { return modeRequest }
+        return fps == current.fps && !forceFPS ? nil : ["fps":fps]
+    }
+
+    func automaticChange(for device:Device, viewerHz:Int, requestUncertain:Bool = false) -> Int? {
+        // A timed-out POST may have changed the sender. Never infer recovery
+        // from the local screen alone or send another automatic mutation.
+        guard !requestUncertain, device.frameRate == .automatic, mode == .maxxing, viewerHz > 0 else { return nil }
+        let next = device.target(display, viewerHz:viewerHz, mode:mode)
+        return next.fps == fps ? nil : next.fps
+    }
+}
+
 // Based on upstream TailRemote v2.4.0 web/app.js streamMode() and
 // web/panels.js setDataSaver(). Keep the saved desktop resolution unchanged.
 enum StreamMode: String, Codable, CaseIterable {
     case maxxing, dataSaver
     var title:String { self == .maxxing ? "Maxxing" : "Data Saver" }
-    func fps(saved:Int,hostCap:Int) -> Int { min(saved,hostCap,self == .dataSaver ? 30 : 120) }
     var bitrate:Int? { self == .dataSaver ? 3 : nil }
-    static func currentDisplayCap(_ status:[String:Any],id:String) throws -> Int {
+    static func currentDisplay(_ status:[String:Any],id:String) throws -> RemoteDisplay {
         let reported=try HostStatus(status).displays.filter { $0.id == id }
         guard !id.isEmpty, reported.count == 1, let display=reported.first else {
             throw ViewerError("Current display unavailable. Select it again or reconnect.")
         }
-        return display.fpsCap
-    }
-    func update(saved:Int,hostCap:Int) -> [String:Any] {
-        ["fps":fps(saved:saved,hostCap:hostCap),"updateBitrate":true,
-         "maxBitrateMbps":bitrate.map { $0 as Any } ?? NSNull()]
+        return display
     }
 }
 

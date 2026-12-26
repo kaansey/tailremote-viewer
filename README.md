@@ -8,9 +8,9 @@
 
 Connect to your own TailRemote hosts over Tailscale, without opening a browser.
 
-**Latest downloadable version: v0.7.5 · macOS / Apple Silicon (arm64)**
+**Latest downloadable version: v0.7.6 · macOS / Apple Silicon (arm64)**
 
-[**Download DMG for macOS (Apple Silicon)**](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.5/TailRemote-Viewer-0.7.5-macOS-arm64.dmg) · [DMG SHA-256](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.5/TailRemote-Viewer-0.7.5-macOS-arm64.dmg.sha256) · [ZIP alternative](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.5/TailRemote-Viewer-0.7.5-macOS-arm64.zip) · [ZIP SHA-256](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.5/TailRemote-Viewer-0.7.5-macOS-arm64.sha256) · [Releases](https://github.com/kaansey/tailremote-viewer/releases) · [Build from source](#build-from-source)
+[**Download DMG for macOS (Apple Silicon)**](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.6/TailRemote-Viewer-0.7.6-macOS-arm64.dmg) · [DMG SHA-256](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.6/TailRemote-Viewer-0.7.6-macOS-arm64.dmg.sha256) · [ZIP alternative](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.6/TailRemote-Viewer-0.7.6-macOS-arm64.zip) · [ZIP SHA-256](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.6/TailRemote-Viewer-0.7.6-macOS-arm64.sha256) · [Releases](https://github.com/kaansey/tailremote-viewer/releases) · [Build from source](#build-from-source)
 
 </div>
 
@@ -44,7 +44,7 @@ Connect to your own TailRemote hosts over Tailscale, without opening a browser.
 - Native file/folder sending with destination confirmation, progress and cancellation.
 - In-session display switching and host-capability-aware Retina/virtual-display controls.
 - Per-session remote speaker mute/unmute (receive-only; starts muted, requests audio only after an explicit click). No microphone capture.
-- Maxxing and Data Saver stream modes, saved per device. Data Saver requests up to 30 fps and a 3 Mbps video bitrate cap; Maxxing restores the saved frame-rate ceiling and requests automatic bitrate. Neither changes the remote desktop resolution.
+- Maxxing and Data Saver stream modes, saved per device. Data Saver requests up to 30 fps and a 3 Mbps video bitrate cap; Maxxing uses Automatic FPS or your saved frame-rate ceiling and requests automatic bitrate. Neither changes the remote desktop resolution.
 - Saved-device sidebar reachability badges and on-demand refresh, current viewer version in the Devices footer.
 - Compact connection/control status, fullscreen, settings and performance details.
 
@@ -54,7 +54,7 @@ See [CHANGELOG.md](CHANGELOG.md) for release history, benchmark results and test
 
 **Requirements:** an Apple Silicon Mac (macOS 14 or newer), Tailscale on your Mac, and a reachable [TailRemote](https://github.com/LewisOrton/tailremote) host. The viewer was tested against TailRemote v2.4.0; other hosts and versions may vary. Intel Macs are not included in this release.
 
-1. Download the [Apple Silicon DMG](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.5/TailRemote-Viewer-0.7.5-macOS-arm64.dmg) and open the disk image.
+1. Download the [Apple Silicon DMG](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.6/TailRemote-Viewer-0.7.6-macOS-arm64.dmg) and open the disk image.
 2. Drag **TailRemote Viewer** onto the **Applications** folder shortcut, then eject the disk image. If using the ZIP instead, extract it and copy the app to Applications.
 3. Open the installed app from Applications. See the first-launch guidance above and the DMG’s START HERE instructions. On a first launch, the device library is empty.
 4. Choose **Add device → Find devices** on first launch, or select **Add device** in the sidebar. If a host is not listed, check one known private HTTPS address (for example `https://workstation.example.ts.net:7443`) or add it manually.
@@ -101,13 +101,19 @@ The **Displays** toolbar button lists monitors reported by the host. Select a di
 
 File/folder sending is Mac-to-host only; nested folders and empty directories are retained. Hidden descendants, symlinks and special entries are excluded. Cancel stops further sends; accepted files may remain. Remote audio is experimental: receive-only stereo SDP, request safety and native control states were tested offline, but audible playback and live renegotiation have not yet been verified. Unsupported audio is disabled for that session. Clipboard sync and reverse downloads remain unsupported. Multi-host windows and the new display controls have passed synthetic tests, not simultaneous live physical-host or live display-change testing.
 
+## Frame rate
+
+Choose **Devices → Stream settings → Frame rate → Automatic** to match the remote display and the Mac screen showing that session. In Maxxing, the viewer picks a supported tier (30, 60, 90 or 120 fps) using the lower refresh rate. Missing refresh information defaults to 60 Hz. The limit follows the window between Mac screens and updates when you switch remote displays. Data Saver stays capped at 30 fps and 3 Mbps. If the sender does not confirm an automatic rate change, automatic requests pause; choose a mode again, switch displays, or reconnect to retry.
+
+Automatic is the default when you have never saved a limit. Previously saved 30, 60, 90 and 120 fps ceilings stay in place. Manual ceilings use the remote display's supported tier even if the local screen is slower. Select a different setting before connecting. **Settings → Show performance details** shows the requested target, frames encoded by the host, decoded frames and actual presentations. These rates can differ with desktop motion, network conditions and hardware.
+
 ## Remote sound and stream mode
 
-Use the speaker button to request sound from the connected host. Every new connection starts muted and has no negotiated audio track. Unmuting requests the upstream receive-only audio endpoint. Muting again silences local playback for that window; it does not stop the host’s negotiated audio transport. No microphone is opened. Use the Mode button to switch between Maxxing and Data Saver while connected; the selection is saved only after the sender acknowledges the update. Data Saver requests up to 30 fps and a 3 Mbps video cap; Maxxing honors your saved frame-rate ceiling and the currently selected display's reported refresh limit and requests automatic bitrate. Neither changes the remote desktop resolution. The mode menu releases Control; re-enable Control afterwards. Live monitor changes and sound/stream updates are serialized to avoid conflicting requests.
+Use the speaker button to request sound from the connected host. Every new connection starts muted and has no negotiated audio track. Unmuting requests the upstream receive-only audio endpoint. Muting again silences local playback for that window; it does not stop the host’s negotiated audio transport. No microphone is opened. Use the Mode button to switch between Maxxing and Data Saver while connected; the selection is saved only after the sender acknowledges the update. Data Saver requests up to 30 fps and a 3 Mbps video cap; Maxxing uses your frame-rate choice and requests automatic bitrate. Neither changes the remote desktop resolution. The mode menu releases Control; re-enable Control afterwards. Live monitor changes and sound/stream updates are serialized to avoid conflicting requests.
 
 ## Build from source
 
-The source for this release, including build scripts, is the [matching source tag](https://github.com/kaansey/tailremote-viewer/tree/v0.7.5).
+The source for this release, including build scripts, is the [matching source tag](https://github.com/kaansey/tailremote-viewer/tree/v0.7.6).
 
 Install Apple's Command Line Tools if needed:
 
@@ -120,7 +126,7 @@ Clone the repo and build the native arm64 app:
 ```sh
 git clone https://github.com/kaansey/tailremote-viewer.git
 cd tailremote-viewer
-git checkout v0.7.5
+git checkout v0.7.6
 bash build.sh
 open "TailRemote Viewer.app"
 ```

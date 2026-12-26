@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.7.6
+
+- **Automatic FPS** selects a 30, 60, 90 or 120 fps target using both the Mac screen and the remote display. It follows the session window when you move it between screens. Existing explicit limits are preserved. Devices with no saved limit use Automatic.
+- **Display switching** now sends the new monitor's FPS in the switch request and updates the target on confirmation. Data Saver keeps its 30 fps and 3 Mbps limits. Switching back to Maxxing uses the current display and your frame-rate choice.
+- Opening Devices no longer requires a Metal device. A session requires available Metal video output (including its command queue).
+- An unconfirmed automatic FPS request pauses further automatic FPS mutations until an explicit confirmed mode/display action or reconnect. Audio enable and stream changes are serialized; local mute stays available.
+- Regression coverage includes frame-rate selection, preferences, mode changes, display-switch failures and window moves with simulated displays. Actual high-refresh playback and physical monitor switching need live hardware verification.
+
 ## v0.7.5
 
 - **Saved Devices status:** compact color-and-text badges for Available, In use, Checking, Unreachable and Not checked, plus locally known session phases. The sidebar refreshes saved private HTTPS hosts while the Devices hub is foreground, focused and visible, with a manual refresh button. At most six saved endpoints per round, three concurrent and an 18-second deadline; rounds repeat roughly 30 seconds after completing and rotate through longer device lists. Active viewer sessions are excluded. Stale, canceled and edited-address results cannot supersede newer rows. A failed verification means Unreachable, not proof the computer is off.

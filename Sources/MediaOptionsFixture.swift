@@ -10,29 +10,29 @@ extension App {
         var a=try Device(name:"Linux Desktop",origin:"linux.example.ts.net:7443",size:.p1440,fpsLimit:90).normalized()
         let b=try Device(name:"Mac Workstation",origin:"mac.example.ts.net:7443",size:.p720,fpsLimit:60).normalized()
         let d=RemoteDisplay(["id":"example","name":"Display","width":2560,"height":1440,"refreshRate":120])!
-        let oldOffer=a.offer("fixture",display:d,codec:"H265")
+        let oldOffer=a.offer("fixture",target:a.target(d,viewerHz:60),codec:"H265")
         precondition(a.mode == .maxxing && oldOffer["audio"] as? Bool == false && oldOffer["maxBitrateMbps"] == nil)
         precondition(oldOffer["fps"] as? Int == 90)
         a.streamMode = .dataSaver
-        let saver=a.offer("fixture",display:d,codec:"H265")
+        let saver=a.offer("fixture",target:a.target(d,viewerHz:60),codec:"H265")
         precondition(saver["fps"] as? Int == 30 && saver["maxBitrateMbps"] as? Int == 3 &&
                      saver["maxWidth"] as? Int == 2560 && saver["maxHeight"] as? Int == 1440)
         let json=try JSONEncoder().encode(a)
         let restored=try JSONDecoder().decode(Device.self,from:json)
-        precondition(restored.mode == .dataSaver && restored.fps == 90)
+        precondition(restored.mode == .dataSaver && restored.frameRate == .fps90)
         let legacy=try JSONDecoder().decode(Device.self,from:JSONEncoder().encode(b))
         precondition(legacy.mode == .maxxing)
-        let payload=a.mode.update(saved:a.fps,hostCap:d.fpsCap)
+        let payload=a.target(d,viewerHz:120).modeRequest
         let req=try Host.makeRequest(a,"/api/sessions/demo/stream","POST",payload)
         let body=try JSONSerialization.jsonObject(with:req.httpBody!) as! [String:Any]
         precondition(req.url?.absoluteString == a.origin+"/api/sessions/demo/stream" &&
                      req.value(forHTTPHeaderField:"Origin") == a.origin && req.httpMethod == "POST")
         precondition(body["fps"] as? Int == 30 && body["updateBitrate"] as? Bool == true && body["maxBitrateMbps"] as? Int == 3)
         let reported:[String:Any]=["platform":"macos","connections":1,"displays":[["id":"first","refreshRate":120],["id":"selected","refreshRate":60]]]
-        let cap=try StreamMode.currentDisplayCap(reported,id:"selected")
-        precondition(cap == 60)
-        do { _ = try StreamMode.currentDisplayCap(reported,id:"missing"); preconditionFailure("Unconfirmed display must not change stream mode") } catch {}
-        let max=StreamMode.maxxing.update(saved:90,hostCap:cap)
+        let current=try StreamMode.currentDisplay(reported,id:"selected")
+        precondition(current.fpsCap == 60)
+        do { _ = try StreamMode.currentDisplay(reported,id:"missing"); preconditionFailure("Unconfirmed display must not change stream mode") } catch {}
+        let max=a.target(current,viewerHz:120,mode:.maxxing).modeRequest
         let req2=try Host.makeRequest(b,"/api/sessions/other/stream","POST",max)
         let maxBody=try JSONSerialization.jsonObject(with:req2.httpBody!) as! [String:Any]
         precondition(maxBody["fps"] as? Int == 60 && maxBody["maxBitrateMbps"] is NSNull &&
@@ -106,7 +106,23 @@ extension App {
         precondition(second.soundButton.isEnabled)
         first.renderMediaControls(audio:.muted,mode:.dataSaver,ready:false)
         precondition(!first.soundButton.isEnabled && !first.modeButton.isEnabled)
+        // Mode changes, including automatic FPS changes, must serialize with
+        // audio enable; a local mute remains possible while mode is pending.
+        first.modeTask=Task { }
+        first.renderMediaControls(audio:.muted,mode:.maxxing,ready:true)
+        precondition(!first.soundButton.isEnabled && !first.modeButton.isEnabled)
+        first.renderMediaControls(audio:.enabled,mode:.maxxing,ready:true)
+        precondition(first.soundButton.isEnabled && !first.modeButton.isEnabled)
+        first.modeTask=nil
+        first.audioTask=Task { }
+        first.renderMediaControls(audio:.requesting,mode:.maxxing,ready:true)
+        precondition(!first.soundButton.isEnabled && !first.modeButton.isEnabled)
+        first.audioTask=nil
         first.renderMediaControls(audio:.enabled,mode:.dataSaver,ready:true)
+        let noGPU=Screen(frame:NSRect(x:0,y:0,width:400,height:240),videoDevice:nil)
+        precondition(!noGPU.videoOutputAvailable)
+        noGPU.prepareVideo();noGPU.clear()
+        print("PASS media mutation serialization, local mute and unavailable Metal guard")
         first.showWelcome(false)
         first.connect.title="Disconnect"
         first.status.stringValue="Connected"

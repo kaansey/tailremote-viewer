@@ -14,6 +14,34 @@ extension Dashboard {
 }
 
 extension App {
+    var viewerHz:Int { win.screen?.maximumFramesPerSecond ?? 60 }
+
+    // Sample on the existing session timer so dragging a window across a
+    // screen boundary does not flood the host. No request on steady ticks.
+    func refreshAutomaticFPS(_ r:Receiver) {
+        guard !smoke, readySent, r.device.frameRate == .automatic, r.streamMode == .maxxing,
+              let current=r.streamTarget, let hz=win.screen?.maximumFramesPerSecond, hz>0,
+              !win.isMiniaturized, modeTask == nil, audioTask == nil, !displayOperationRestricted,
+              displayPanel?.pop.isShown != true, r.ready else { return }
+        guard let next=current.automaticChange(for:r.device,viewerHz:hz,
+                                                requestUncertain:failedAutomaticFPS != nil) else { return }
+        modeTask=Task { [weak self,weak r] in
+            guard let self,let r,self.peer === r else { return }
+            do {
+                try await r.updateStreamMode(current.mode,viewerHz:hz)
+                guard self.peer === r else { return }
+                self.failedAutomaticFPS=nil
+            } catch {
+                guard self.peer === r else { return }
+                // A failed POST may have reached the host. Don't loop on it.
+                self.failedAutomaticFPS=next
+            }
+            self.modeTask=nil
+            self.updateMediaControls()
+        }
+        updateMediaControls()
+    }
+
     var displayOperationRestricted:Bool { displayPanel?.busy == true || displayPanel?.uncertainDisplay == true }
     func configureMediaControls() {
         soundButton.imagePosition = .imageOnly
@@ -53,7 +81,7 @@ extension App {
     // Shared by real windows and the offline appearance/behavior fixture.
     func renderMediaControls(audio:RemoteAudioState,mode:StreamMode,ready:Bool) {
         let icon:String
-        var soundAllowed=ready && audioTask == nil && (audio == .enabled || !displayOperationRestricted)
+        var soundAllowed=ready && audioTask == nil && (audio == .enabled || (modeTask == nil && !displayOperationRestricted))
         switch audio {
         case .muted: icon="speaker.slash.fill"
         case .requesting: icon="speaker.wave.1"; soundAllowed=false
@@ -74,9 +102,11 @@ extension App {
         modeButton.title=modeTask == nil ? mode.title : "Applying…"
         modeButton.setAccessibilityValue(mode.title)
         modeButton.emphasized=mode == .dataSaver
-        modeButton.toolTip=mode == .dataSaver ? "Data Saver · up to 30 fps, 3 Mbps cap" : "Maxxing · saved frame-rate ceiling, automatic bitrate"
+        let rate=peer?.device.frameRate == .automatic ? "Automatic FPS" : "saved frame-rate ceiling"
+        modeButton.toolTip=mode == .dataSaver ? "Data Saver · up to 30 fps, 3 Mbps cap" : "Maxxing · \(rate), automatic bitrate"
+        if failedAutomaticFPS != nil { modeButton.toolTip=(modeButton.toolTip ?? "")+" · Could not confirm the frame rate. Choose a mode again, switch displays or reconnect to retry." }
         if let modeError { modeButton.toolTip=(modeButton.toolTip ?? "Stream mode")+" · "+modeError }
-        modeButton.isEnabled=ready && modeTask == nil && !displayOperationRestricted
+        modeButton.isEnabled=ready && modeTask == nil && audioTask == nil && !displayOperationRestricted
     }
 
     @objc func toggleSound() {
@@ -84,7 +114,7 @@ extension App {
         if case .unavailable = r.audioState { return }
         let enable=r.audioState != .enabled
         // Local mute is always available, even after an uncertain display switch.
-        guard !enable || !displayOperationRestricted else { return }
+        guard !enable || (modeTask == nil && !displayOperationRestricted) else { return }
         soundButton.isEnabled=false
         audioTask=Task { [weak self,weak r] in
             guard let self,let r else { return }
@@ -97,7 +127,7 @@ extension App {
     }
 
     @objc func showStreamModes() {
-        guard !displayOperationRestricted,!smoke,readySent,let r=peer,r.ready,modeTask == nil else { return }
+        guard !displayOperationRestricted,!smoke,readySent,let r=peer,r.ready,modeTask == nil,audioTask == nil else { return }
         // Local menu navigation must never be forwarded to the remote host.
         disarm()
         let menu=NSMenu(title:"Stream mode")
@@ -106,7 +136,7 @@ extension App {
             item.target=self
             item.representedObject=mode.rawValue
             item.state=r.streamMode == mode ? .on : .off
-            item.toolTip=mode == .dataSaver ? "30 fps; limit video bitrate to 3 Mbps" : "Use your saved frame-rate limit and automatic bitrate"
+            item.toolTip=mode == .dataSaver ? "30 fps; limit video bitrate to 3 Mbps" : "Use Automatic FPS or your saved limit and automatic bitrate"
         }
         menu.addItem(.separator())
         menu.addItem(withTitle:"Keeps the remote desktop resolution unchanged",action:nil,keyEquivalent:"").isEnabled=false
@@ -115,17 +145,23 @@ extension App {
 
     @objc func selectStreamMode(_ item:NSMenuItem) {
         guard let raw=item.representedObject as? String,let mode=StreamMode(rawValue:raw),
-              !displayOperationRestricted,!smoke,readySent,let r=peer,r.ready,modeTask == nil,mode != r.streamMode else { return }
+              !displayOperationRestricted,!smoke,readySent,let r=peer,r.ready,modeTask == nil,audioTask == nil,
+              mode != r.streamMode || failedAutomaticFPS != nil else { return }
+        let modeChanged=mode != r.streamMode
+        let forceFPS=failedAutomaticFPS != nil
         modeError=nil
         modeTask=Task { [weak self,weak r] in
             guard let self,let r else { return }
             do {
-                try await r.updateStreamMode(mode)
+                try await r.updateStreamMode(mode,viewerHz:self.viewerHz,forceFPS:forceFPS)
                 guard self.peer === r else { return }
+                self.failedAutomaticFPS=nil
                 // Root Library owns persistence; the child session's copy is
                 // read-only except this acknowledged update.
-                try self.coordinator.dashboard.persistMode(deviceID:r.device.id,mode:mode)
-                if self.isChildSession { try self.dashboard.persistMode(deviceID:r.device.id,mode:mode) }
+                if modeChanged {
+                    try self.coordinator.dashboard.persistMode(deviceID:r.device.id,mode:mode)
+                    if self.isChildSession { try self.dashboard.persistMode(deviceID:r.device.id,mode:mode) }
+                }
             } catch {
                 if self.peer === r && !Task.isCancelled {
                     self.modeError=error.localizedDescription

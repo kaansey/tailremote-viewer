@@ -85,8 +85,8 @@ final class Receiver: NSObject, RTCPeerConnectionDelegate, RTCDataChannelDelegat
     private var audioNegotiated=false
     private var wantsAudio=false
     private(set) var audioState:RemoteAudioState = .muted
-    private(set) var displayFPSCap=60
-    private(set) var streamMode:StreamMode = .maxxing
+    private(set) var streamTarget:StreamTarget?
+    var streamMode:StreamMode { streamTarget?.mode ?? device.mode }
     var onAudioState:((RemoteAudioState)->Void)?
     private var input: RTCDataChannel?
     private var mouse: RTCDataChannel?
@@ -104,9 +104,9 @@ final class Receiver: NSObject, RTCPeerConnectionDelegate, RTCDataChannelDelegat
     var state: RTCPeerConnectionState { pc.connectionState }
 
     let device:Device
-    var currentDisplayID = ""
+    var currentDisplayID:String { streamTarget?.display.id ?? "" }
     private(set) var platform:RemoteOS = .unknown
-    private(set) var targetFPS = 60
+    var targetFPS:Int { streamTarget?.fps ?? 60 }
     private var hostWindow = RateWindow()
     private var pendingMeasurement = false
     private var sampleFailures = 0
@@ -136,21 +136,18 @@ final class Receiver: NSObject, RTCPeerConnectionDelegate, RTCDataChannelDelegat
     init(sink: RTCVideoRenderer, device:Device) {
         self.device = device
         self.sink = sink
-        self.streamMode=device.mode
         super.init()
     }
 
-    @MainActor func connect() async throws {
+    @MainActor func connect(viewerHz:Int) async throws {
         let (status,addresses) = try await Host.inspect(device)
         guard !closed else { return }
         platform = status.platform
         print("Remote OS",platform.title)
         routes = addresses
         let (display,codec) = try status.select(device)
-        currentDisplayID = display.id
-        displayFPSCap=display.fpsCap
-        targetFPS = device.mode.fps(saved:device.fps,hostCap:display.fpsCap)
-        print("Selected",codec,"stream limit",device.size.title,"target fps",targetFPS)
+        let target = device.target(display, viewerHz:viewerHz)
+        print("Selected",codec,"stream limit",device.size.title,"target fps",target.fps)
         let config = RTCConfiguration()
         config.sdpSemantics = .unifiedPlan
         config.iceServers = []
@@ -185,30 +182,39 @@ final class Receiver: NSObject, RTCPeerConnectionDelegate, RTCDataChannelDelegat
         guard !closed else { return }
         // A missing clientId keeps the Linux host from replacing a concurrent viewer.
         let answer = try await Host.shared.request(device,"/api/offer","POST",
-                                                    device.offer(sdp,display:display,codec:codec))
+                                                    device.offer(sdp,target:target,codec:codec))
         guard let sid = answer["sessionID"] as? String, sid.range(of: "^[A-Za-z0-9_-]{1,64}$",options:.regularExpression) != nil
         else { throw ViewerError("Missing session ID") }
         id = sid
         guard !closed else { await deleteSession(); return }
         guard let remote = answer["sdp"] as? String else { throw ViewerError("Missing answer") }
         let pinned=try Host.validatedAnswer(remote,routes:routes)
+        streamTarget = target
         try await peer.setRemoteDescription(RTCSessionDescription(type: .answer, sdp: pinned))
     }
 
-    @MainActor func updateStreamMode(_ mode:StreamMode) async throws {
-        guard !closed, ready, let id else { throw ViewerError("Session not ready") }
-        let selected=currentDisplayID
+    @MainActor func didSwitchDisplay(_ target:StreamTarget) {
+        guard !closed else { return }
+        streamTarget = target
+        _ = control("request-keyframe")
+    }
+
+    @MainActor func updateStreamMode(_ mode:StreamMode, viewerHz:Int, forceFPS:Bool = false) async throws {
+        guard !closed, ready, let id, let current=streamTarget else { throw ViewerError("Session not ready") }
+        let selected=current.display.id
         // The live display selector may have changed refresh capabilities.
         // Refresh the actual selected monitor, not the original saved display.
         let raw=try await Host.shared.request(device,"/api/status")
-        let cap=try StreamMode.currentDisplayCap(raw,id:selected)
+        let display=try StreamMode.currentDisplay(raw,id:selected)
         guard !closed, self.id == id, selected == currentDisplayID, !Task.isCancelled else { throw CancellationError() }
-        _ = try await Host.shared.request(device,"/api/sessions/"+id+"/stream","POST",
-                                          mode.update(saved:device.fps,hostCap:cap))
-        guard !closed, self.id == id, selected == currentDisplayID else { throw CancellationError() }
-        displayFPSCap=cap
-        streamMode=mode
-        targetFPS=mode.fps(saved:device.fps,hostCap:cap)
+        let target=device.target(display,viewerHz:viewerHz,mode:mode)
+        // A window moving between local screens only changes FPS. Leave
+        // automatic bitrate, saved preferences and the current mode intact.
+        if let body=target.updateRequest(from:current,forceFPS:forceFPS) {
+            _ = try await Host.shared.request(device,"/api/sessions/"+id+"/stream","POST",body)
+            guard !closed, self.id == id, selected == currentDisplayID, !Task.isCancelled else { throw CancellationError() }
+        }
+        streamTarget=target
     }
 
     @MainActor private func publishAudio(_ value:RemoteAudioState) {

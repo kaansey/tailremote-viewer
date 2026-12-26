@@ -148,21 +148,21 @@ func deviceFixture() throws {
     precondition(rates.read(at:2) == "60" && rates.read(at:6) == "–")
     rates.observe(1,at:7)
     precondition(rates.read(at:7) == "–")
-    let body = first.offer("",display:screen,codec:codec)
+    let body = first.offer("",target:first.target(screen,viewerHz:120),codec:codec)
     precondition(body["fps"] as? Int == 60)
     first.fpsLimit = 120
-    precondition(first.offer("",display:screen,codec:codec)["fps"] as? Int == 60)
+    precondition(first.offer("",target:first.target(screen,viewerHz:120),codec:codec)["fps"] as? Int == 60)
     let fast = RemoteDisplay(["id":"fast","refreshRate":120])!
-    precondition(first.offer("",display:fast,codec:codec)["fps"] as? Int == 120)
+    precondition(first.offer("",target:first.target(fast,viewerHz:120),codec:codec)["fps"] as? Int == 120)
     first.fpsLimit = 30
-    precondition(first.offer("",display:screen,codec:codec)["fps"] as? Int == 30)
+    precondition(first.offer("",target:first.target(screen,viewerHz:120),codec:codec)["fps"] as? Int == 30)
     print("PASS FPS measurement and display-aware session limits")
     precondition(body["maxWidth"] as? Int == 1280 && body["maxHeight"] as? Int == 720)
     first.display = "other"
     let (portrait,_) = try status.select(first)
-    precondition(first.offer("",display:portrait,codec:codec)["maxHeight"] as? Int == 1280)
+    precondition(first.offer("",target:first.target(portrait,viewerHz:120),codec:codec)["maxHeight"] as? Int == 1280)
     first.size = .native
-    precondition(first.offer("",display:portrait,codec:codec)["maxWidth"] == nil)
+    precondition(first.offer("",target:first.target(portrait,viewerHz:120),codec:codec)["maxWidth"] == nil)
     first.display = "missing"
     precondition((try? status.select(first)) == nil)
     print("PASS device library, first run, selection, editing, URL checks, display choice, stream size, codec fallback")

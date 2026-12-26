@@ -87,6 +87,7 @@ import SwiftUI
     var audioTask:Task<Void,Never>?
     var modeTask:Task<Void,Never>?
     var modeError:String?
+    var failedAutomaticFPS:Int?
     var transferTask:Task<Void,Never>?
     var transferProgress:TransferProgressWindow?
     weak var transferConfirmation:NSWindow?
@@ -446,6 +447,11 @@ import SwiftUI
         if peer != nil { stop(smoke ? "Read-only test finished" : "Disconnected"); return }
         if let updates=coordinator.softwareUpdates,updates.blocksConnection {updates.connectionBlocked();return}
         guard var device = dashboard.current, !dashboard.closing else { return }
+        guard screen.videoOutputAvailable else {
+            let reason="Metal video output is unavailable on this Mac."
+            if isChildSession { retire(reason) } else { dashboard.error=reason }
+            return
+        }
         // Only a deliberate opening via the Devices hub is eligible. A smoke
         // test, background task, return to an existing window or old session
         // can never request initial control.
@@ -469,6 +475,7 @@ import SwiftUI
         let r = Receiver(sink:sink,device:device)
         peer = r
         modeError=nil
+        failedAutomaticFPS=nil
         r.onAudioState = { [weak self,weak r] _ in
             guard let self, let r, self.peer === r else { return }
             self.updateMediaControls()
@@ -513,7 +520,7 @@ import SwiftUI
         }
         pending = Task { [self] in
             do {
-                try await r.connect()
+                try await r.connect(viewerHz:viewerHz)
                 guard peer === r else { return }
                 if details || smoke { r.pollHost() }
                 print("Answer applied, waiting for video")
@@ -545,6 +552,7 @@ import SwiftUI
         guard let r = peer, let sink = r.sink as? Mailbox else { return }
         ack(r)
         r.checkAudioOutput()
+        refreshAutomaticFPS(r)
         let age = CACurrentMediaTime()-start
         if !didAsk && screen.presented == 0 && age > 2 { didAsk = r.control("request-keyframe") }
         offlineTicks = r.state == .disconnected ? offlineTicks+1 : 0

@@ -172,7 +172,8 @@ extension App {
         dashboard.info=try HostStatus(["platform":"linux","connections":0,"displays":[["id":"demo","name":"Example display","width":1920,"height":1080,"primary":true]]])
         dashboard.savedStatus.fixtureState([(a,.available),(b,.unreachable),(c,.checking),(d,.busy)])
         showWelcome(true)
-        precondition(peer==nil && children.isEmpty && Home.bundleVersion()=="0.7.5")
+        let version=Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String
+        precondition(peer==nil && children.isEmpty && version?.isEmpty == false && Home.bundleVersion()==version)
         for (name,width,height,appearance) in [
             ("Saved-Status-Dark",940.0,620.0,NSAppearance.Name.darkAqua),
             ("Saved-Status-Light",940.0,620.0,NSAppearance.Name.aqua),

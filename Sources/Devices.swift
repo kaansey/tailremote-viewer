@@ -28,13 +28,13 @@ struct Device: Codable, Identifiable, Equatable {
     var display = ""
     var size = StreamSize.native
     var codec = "Auto"
-    // Older device libraries have no frame-rate setting.
+    // Preserve the saved integer format. No explicit limit means Automatic.
     var fpsLimit: Int?
     var streamMode: StreamMode?
     var mode:StreamMode { streamMode ?? .maxxing }
-    var fps: Int {
-        guard let limit = fpsLimit, [30,60,90,120].contains(limit) else { return 60 }
-        return limit
+    var frameRate: FrameRate {
+        get { fpsLimit.map { FrameRate(rawValue:$0) ?? .fps60 } ?? .automatic }
+        set { fpsLimit = newValue == .automatic ? nil : newValue.rawValue }
     }
 
     func normalized() throws -> Device {
@@ -58,10 +58,15 @@ struct Device: Codable, Identifiable, Equatable {
         return item
     }
 
-    func offer(_ sdp:String, display:RemoteDisplay, codec:String) -> [String:Any] {
+    func target(_ display:RemoteDisplay, viewerHz:Int, mode:StreamMode? = nil) -> StreamTarget {
+        StreamTarget(display:display, mode:mode ?? self.mode, rate:frameRate, viewerHz:viewerHz)
+    }
+
+    func offer(_ sdp:String, target:StreamTarget, codec:String) -> [String:Any] {
+        let display = target.display
         var body: [String:Any] = ["displayID":display.id, "sdp":sdp, "codec":codec,
-                                  "fps":mode.fps(saved:fps,hostCap:display.fpsCap), "audio":false, "showCursor":false]
-        if let cap=mode.bitrate { body["maxBitrateMbps"]=cap }
+                                  "fps":target.fps, "audio":false, "showCursor":false]
+        if let cap=target.mode.bitrate { body["maxBitrateMbps"]=cap }
         if let (wide,short) = size.dimensions {
             let portrait = display.height > display.width
             body["maxWidth"] = portrait ? short : wide
@@ -78,6 +83,7 @@ struct RemoteDisplay: Identifiable {
     let height: Int
     let primary: Bool
     let fpsCap: Int
+    let automaticCap: Int
     var title: String { name + (width > 0 && height > 0 ? "  ·  \(width) × \(height)" : "") }
     init?(_ raw:[String:Any]) {
         guard let identifier = raw["id"] as? String, !identifier.isEmpty else { return nil }
@@ -87,6 +93,8 @@ struct RemoteDisplay: Identifiable {
         height = raw["pixelHeight"] as? Int ?? raw["height"] as? Int ?? 0
         primary = raw["primary"] as? Bool ?? false
         let hz = (raw["refreshRate"] as? NSNumber)?.doubleValue ?? 60
+        automaticCap = FrameRate.tier(hz)
+        // Keep the host tiers used by manually selected ceilings in v0.7.5.
         fpsCap = hz >= 110 ? 120 : hz >= 82 ? 90 : 60
     }
 }

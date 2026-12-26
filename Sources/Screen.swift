@@ -39,9 +39,10 @@ final class Mailbox: NSObject, RTCVideoRenderer, @unchecked Sendable {
 
 final class Screen: NSView {
     let metal = CAMetalLayer()
-    let device = MTLCreateSystemDefaultDevice()!
-    lazy var queue = device.makeCommandQueue()!
-    lazy var context = CIContext(mtlCommandQueue: queue, options: [.cacheIntermediates:false])
+    // The device library and offline window tests need no video hardware.
+    let device: MTLDevice?
+    lazy var queue = device?.makeCommandQueue()
+    lazy var context = queue.map { CIContext(mtlCommandQueue:$0, options:[.cacheIntermediates:false]) }
     let space = CGColorSpace(name: CGColorSpace.sRGB)!
     var pixels = CGSize.zero
     var epoch = 0
@@ -54,7 +55,10 @@ final class Screen: NSView {
     var pointer: NSCursor = .arrow
     lazy var invisible = NSCursor(image: NSImage(size:NSSize(width:8,height:8)),hotSpot:.zero)
 
-    override init(frame: NSRect) {
+    var videoOutputAvailable:Bool { device != nil && queue != nil && context != nil }
+    override convenience init(frame: NSRect) { self.init(frame:frame,videoDevice:MTLCreateSystemDefaultDevice()) }
+    init(frame: NSRect, videoDevice:MTLDevice?) {
+        device=videoDevice
         super.init(frame: frame)
         wantsLayer = true
         layer?.backgroundColor = NSColor.black.cgColor
@@ -83,9 +87,9 @@ final class Screen: NSView {
     }
     private var prepared = false
     func prepareVideo() {
-        guard !prepared else { return }
+        guard !prepared, let gpu=device, let q=queue, let ci=context else { return }
         prepared = true
-        let gpu = device, q = queue, ci = context, color = space
+        let color = space
         DispatchQueue.global(qos:.userInitiated).async {
             // Compile the actual NV12 -> BGRA path during signaling.
             let props = [kCVPixelBufferMetalCompatibilityKey:true] as CFDictionary
@@ -128,14 +132,11 @@ final class Screen: NSView {
         }
         drawTexture(buffer)
     }
-    func encode(_ buffer: CVPixelBuffer, _ texture: MTLTexture, _ command: MTLCommandBuffer) {
+    func drawTexture(_ buffer: CVPixelBuffer) {
+        guard let context, let queue, let drawable = metal.nextDrawable(), let command = queue.makeCommandBuffer() else { return }
         // Preserve the NV12 image orientation for CI rendering to the onscreen CAMetalDrawable.
         let image = CIImage(cvPixelBuffer: buffer)
-        context.render(image, to:texture, commandBuffer:command, bounds:image.extent, colorSpace:space)
-    }
-    func drawTexture(_ buffer: CVPixelBuffer) {
-        guard let drawable = metal.nextDrawable(), let command = queue.makeCommandBuffer() else { return }
-        encode(buffer,drawable.texture,command)
+        context.render(image, to:drawable.texture, commandBuffer:command, bounds:image.extent, colorSpace:space)
         let token = epoch
         drawable.addPresentedHandler { [weak self] drawable in
             guard drawable.presentedTime > 0 else { return }
