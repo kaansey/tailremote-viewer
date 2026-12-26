@@ -1,11 +1,15 @@
-name: Verify 0.7.6 on Linux (draft ZIP checksum)
+name: Test and package the signed v0.7.6 candidate
 on:
   push:
     branches: [verify/automatic-fps-0.7.6]
 permissions:
   contents: read
 jobs:
-  verify:
+  archive:
+    # GitHub requires push access to read private draft assets. This step
+    # does not check out or execute any project code, and only performs GETs.
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     timeout-minutes: 3
     env:
@@ -28,4 +32,63 @@ jobs:
               assert (p['CFBundleShortVersionString'],p['CFBundleVersion'])==('0.7.6','17')
               assert p['SURequireSignedFeed'] and p['SUVerifyUpdateBeforeExtraction']
           PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: draft-zip
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/TailRemote-Viewer-0.7.6-macOS-arm64.zip
+            ${{ runner.temp }}/TailRemote-Viewer-0.7.6-macOS-arm64.sha256
+  verify:
+    needs: archive
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    env:
+      BASE: TailRemote-Viewer-0.7.6-macOS-arm64
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: draft-zip
+          path: ${{ runner.temp }}
+      - name: Require known hash before extracting
+        run: |
+          cd "$RUNNER_TEMP"
+          echo "b116d7a6de80f444ca43f34844dcc8e7498d6f6bf3f5e07b178b2e256591aa27  $BASE.zip" | shasum -a 256 -c -
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check release identity, architecture and signature
+        run: |
+          ditto -x -k "$RUNNER_TEMP/$BASE.zip" .
+          python3 Updates/verify-release.py "TailRemote Viewer.app" "$RUNNER_TEMP/$BASE.zip" Info.plist Updates/public-key.txt
+      - name: Exercise all offline native and standalone regressions
+        run: bash Tests/check.sh
+      - name: Check the native dark, light and compact layouts
+        run: |
+          open -n -g -W --stdout "$RUNNER_TEMP/layout.log" --stderr "$RUNNER_TEMP/layout.err" "TailRemote Viewer.app" --args --fixture --saved-status-proof "$RUNNER_TEMP/layout"
+          cat "$RUNNER_TEMP/layout.log"
+          grep -q 'PASS actual native saved-status' "$RUNNER_TEMP/layout.log"
+      - name: Inspect a failed test
+        if: failure()
+        run: |
+          find "$HOME/Library/Logs/DiagnosticReports" -name 'TailRemoteViewer*.ips' -exec head -c 8000 {} \; || true
+      - name: Create and mount the DMG and compare the entire app
+        run: |
+          bash Packaging/build-dmg.sh "$RUNNER_TEMP/$BASE.zip" "$RUNNER_TEMP/$BASE.sha256" "$RUNNER_TEMP/dist"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: verified-installer-${{ matrix.os }}
+          path: |
+            ${{ runner.temp }}/dist/*.dmg
+            ${{ runner.temp }}/dist/*.dmg.sha256
+            ${{ runner.temp }}/layout/Saved-Status-*.png
+          retention-days: 1
+          if-no-files-found: error
+          compression-level: 0
 
