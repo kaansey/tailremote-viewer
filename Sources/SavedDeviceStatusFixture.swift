@@ -143,6 +143,18 @@ extension App {
         SavedStatusURLProtocol.plan(["/api/device":(200,identity),"/api/status":(200,used)])
         let busyClient=client();let busy=try! await busyClient.probeSaved(endpoint);busyClient.close()
         precondition(busy == .busy)
+        var same=reply;same["sameDevice"]=true
+        SavedStatusURLProtocol.plan(["/api/device":(200,identity),"/api/status":(200,same)])
+        let sameClient=client();let localState=try! await sameClient.probeSaved(endpoint);sameClient.close()
+        precondition(localState == .localDevice)
+        same["connections"]=1
+        SavedStatusURLProtocol.plan(["/api/device":(200,identity),"/api/status":(200,same)])
+        let incomingClient=client();let incomingState=try! await incomingClient.probeSaved(endpoint);incomingClient.close()
+        precondition(incomingState == .localBusy)
+        same["sameDevice"]=1
+        SavedStatusURLProtocol.plan(["/api/device":(200,identity),"/api/status":(200,same)])
+        let malformedClient=client();let malformedState=try? await malformedClient.probeSaved(endpoint);malformedClient.close()
+        precondition(malformedState==nil)
         var wrong=identity;wrong["service"]="unrelated"
         SavedStatusURLProtocol.plan(["/api/device":(200,wrong),"/api/status":(200,reply)])
         let wrongClient=client();let wrongResult=try? await wrongClient.probeSaved(endpoint);wrongClient.close()

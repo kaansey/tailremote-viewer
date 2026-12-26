@@ -51,6 +51,7 @@ extension App {
             if dashboard.openSessions[host] != .disconnecting { old.win.makeKeyAndOrderFront(nil) }
             return
         }
+        guard !dashboard.connectionBlocked(device) else{return}
         if let updates=coordinator.softwareUpdates,updates.blocksConnection {updates.connectionBlocked();return}
         guard let child = reserve(device) else { return }
         child.startedFromStatusMenu=fromStatusMenu

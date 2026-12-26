@@ -11,12 +11,19 @@ struct ViewerError: LocalizedError {
 
 final class Host: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     static let shared = Host()
+    private let fixtureProtocols:[AnyClass]?
+    override init(){fixtureProtocols=nil;super.init()}
+    init(fixtureProtocols:[AnyClass]) {
+        precondition(CommandLine.arguments.contains("--fixture"))
+        self.fixtureProtocols=fixtureProtocols;super.init()
+    }
     private lazy var client: URLSession = {
         let c = URLSessionConfiguration.ephemeral
         c.urlCache = nil
         c.urlCredentialStorage = nil
         c.httpCookieStorage = nil
         c.timeoutIntervalForResource = 10
+        if let fixtureProtocols {c.protocolClasses=fixtureProtocols}
         return URLSession(configuration: c, delegate: self, delegateQueue: nil)
     }()
 
@@ -43,8 +50,8 @@ final class Host: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
         let (data, response) = try await client.data(for: req)
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200...299).contains(code) else {
-            if let end=HostSessionEnd.offerConflict(path:path,method:method,code:code,sameURL:response.url==req.url,data:data) {
-                throw ViewerError(end.message)
+            if let conflict=HostOfferConflict.recognize(path:path,method:method,code:code,sameURL:response.url==req.url,data:data) {
+                throw ViewerError(conflict.message)
             }
             throw ViewerError("TailRemote returned HTTP \(code)")
         }

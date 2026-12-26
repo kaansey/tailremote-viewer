@@ -139,6 +139,30 @@ enum HostSessionEnd: String {
         return .locked
     }
 }
+/// Recognize only the upstream's authenticated offer-conflict schema. The
+/// Mac self-view 409 predates a machine-readable error code; match the exact
+/// official message and replace it with our own local explanation. Never
+/// display arbitrary response text or switch control direction automatically.
+enum HostOfferConflict:Equatable {
+    case localDevice, reverseControl, locked
+    static let officialLocalError="This is your own Mac. Choose another desktop from the TailRemote menu."
+    var message:String {
+        switch self {
+        case .localDevice:return "This is the Mac you’re using. Connect to it from another device, or choose another computer here."
+        case .reverseControl:return "The other computer is already controlling this one. Disconnect that incoming session before connecting in the opposite direction."
+        case .locked:return HostSessionEnd.locked.message
+        }
+    }
+    static func recognize(path:String,method:String,code:Int,sameURL:Bool,data:Data)->Self? {
+        guard path=="/api/offer",method=="POST",code==409,sameURL,!data.isEmpty,data.count<=16_384,
+              let raw=try? JSONSerialization.jsonObject(with:data) as? [String:Any] else{return nil}
+        if let token=raw["code"] as? String {
+            switch token {case "session-locked":return .locked;case "reverse-control":return .reverseControl;default:return nil}
+        }
+        guard raw["code"]==nil else{return nil}
+        return raw["error"] as? String==officialLocalError ? .localDevice : nil
+    }
+}
 struct HostStatus {
     let platform:RemoteOS
     let displays: [RemoteDisplay]
@@ -146,13 +170,15 @@ struct HostStatus {
     let busy: Bool
     let sessionLocked:Bool
     let canUnlock:Bool
-    var connectable:Bool {!sessionLocked && !busy}
+    let sameDevice:Bool
+    static let busyMessage="Device busy. Disconnect the other viewer first."
+    var connectable:Bool {!sameDevice && !sessionLocked && !busy}
     var lockExplanation:String {
         canUnlock ? "Unlock the computer on the host, then refresh. Remote unlock is not supported in this viewer." : "Unlock the computer on the host, then refresh."
     }
     private static func optionalFlag(_ raw:[String:Any],_ key:String)throws->Bool {
         guard let value=raw[key] else{return false} // TailRemote v2.4 and hosts without lock metadata
-        guard let n=value as? NSNumber,CFGetTypeID(n)==CFBooleanGetTypeID() else{throw ViewerError("Unexpected TailRemote lock status.")}
+        guard let n=value as? NSNumber,CFGetTypeID(n)==CFBooleanGetTypeID() else{throw ViewerError("Unexpected TailRemote host status.")}
         return n.boolValue
     }
     init(_ raw:[String:Any]) throws {
@@ -164,10 +190,12 @@ struct HostStatus {
         busy = count != 0
         sessionLocked=try Self.optionalFlag(raw,"sessionLocked")
         canUnlock=try Self.optionalFlag(raw,"canUnlock")
+        sameDevice=try Self.optionalFlag(raw,"sameDevice")
     }
     func select(_ device:Device) throws -> (RemoteDisplay,String) {
+        guard !sameDevice else { throw ViewerError(HostOfferConflict.localDevice.message) }
         guard !sessionLocked else { throw ViewerError(HostSessionEnd.locked.message) }
-        guard !busy else { throw ViewerError("Device busy. Disconnect the other viewer first.") }
+        guard !busy else { throw ViewerError(Self.busyMessage) }
         let chosen = device.display.isEmpty ? (displays.first(where: { $0.primary }) ?? displays.first) :
             displays.first(where: { $0.id == device.display })
         guard let display = chosen else { throw ViewerError("Display unavailable. Refresh displays or choose Primary.") }

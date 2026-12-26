@@ -127,14 +127,16 @@ import SwiftUI
             VStack(alignment:.leading,spacing:3) {
                 Text(item.name).font(.system(size:14,weight:.semibold)).lineLimit(1)
                 HStack(spacing:5) {
-                    Circle().fill(item.viewing || item.sessionLocked ? .orange : .green).frame(width:6,height:6).accessibilityHidden(true)
-                    Text(item.osTitle+" · "+(item.sessionLocked ? "Online · Locked" : item.viewing ? "Online · In use" : "Online")).font(.caption).foregroundStyle(.secondary)
+                    Circle().fill(item.sameDevice ? Color.secondary : item.viewing || item.sessionLocked ? .orange : .green).frame(width:6,height:6).accessibilityHidden(true)
+                    Text(item.osTitle+" · "+(item.sameDevice ? "This Mac" : item.sessionLocked ? "Online · Locked" : item.viewing ? "Online · In use" : "Online")).font(.caption).foregroundStyle(.secondary)
                 }
                 Text(item.endpoint.origin).font(.system(size:10,design:.monospaced)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
             }
             Spacer(minLength:8)
             if saved {
                 Label("Saved",systemImage:"checkmark.circle.fill").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+            } else if item.sameDevice {
+                Label("Local device",systemImage:"laptopcomputer").font(.caption).foregroundStyle(.secondary).help(HostOfferConflict.localDevice.message)
             } else {
                 Button {
                     do {try dashboard.store(item.device,probe:!demo);model.stop()}

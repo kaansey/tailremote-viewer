@@ -3,9 +3,18 @@ import SwiftUI
 
 @MainActor final class Dashboard: ObservableObject {
     let savedStatus:SavedDeviceStatusMonitor
-    init(savedStatus:SavedDeviceStatusMonitor?=nil){self.savedStatus=savedStatus ?? SavedDeviceStatusMonitor()}
+    init(savedStatus:SavedDeviceStatusMonitor?=nil){
+        self.savedStatus=savedStatus ?? SavedDeviceStatusMonitor()
+        self.savedStatus.onVerifiedStatus={ [weak self] target,status in self?.reconcileStatus(target:target,status:status) }
+    }
     private var pausedAdd=false
-    @Published var library = Library() {didSet {syncSavedStatus()}}
+    @Published var library = Library() {didSet {
+        let admitted=Set(library.devices.compactMap(SavedStatusTarget.init))
+        for old in oldValue.devices where SavedStatusTarget(old).map({!admitted.contains($0)}) ?? false {
+            if let key=sessionHost(old) {sessionErrors[key]=nil}
+        }
+        syncSavedStatus()
+    }}
     @Published var startSessionsWithControl = false
     @Published var openSessions:[String:SessionPhase] = [:] {didSet {syncSavedStatus()}}
     private func syncSavedStatus() {
@@ -14,8 +23,43 @@ import SwiftUI
     @Published var sessionErrors:[String:String] = [:]
     var disconnect: ((Device)->Void)?
     func phase(_ device:Device) -> SessionPhase? { sessionHost(device).flatMap { openSessions[$0] } }
-    func sessionError(_ device:Device) -> String? { sessionHost(device).flatMap { sessionErrors[$0] } }
-    @Published var info: HostStatus?
+    func sessionError(_ device:Device) -> String? {
+        // Self-view is a supported host status, not a connection failure.
+        guard !deviceStatus(device).isLocal else{return nil}
+        return sessionHost(device).flatMap { sessionErrors[$0] }
+    }
+    private var infoTarget:SavedStatusTarget?
+    private var infoTime:TimeInterval=0
+    @Published var info: HostStatus? {didSet {
+        infoTarget=info == nil ? nil : current.flatMap(SavedStatusTarget.init)
+        infoTime=ProcessInfo.processInfo.systemUptime
+    }}
+    /// Choose the newest still-recent metadata. The independent sidebar
+    /// monitor must be able to supersede an old busy/locked detail lookup.
+    func deviceStatus(_ device:Device)->SavedReachability {
+        let shared=savedStatus.observation(device)
+        let detailed:SavedReachability? = infoTarget != nil && infoTarget==SavedStatusTarget(device) && ProcessInfo.processInfo.systemUptime-infoTime<=90 ? info?.savedReachability() : nil
+        if let shared, shared.status != .checking, detailed==nil || shared.time>=infoTime {return shared.status}
+        if let detailed {return detailed}
+        return loading && current?.id==device.id ? .checking : shared?.status ?? .unknown
+    }
+    // Menu quick-connect still requires the shared identity-verified cache.
+    // More recent detail metadata may veto a cached Available, never grant it.
+    func menuStatus(_ device:Device)->SavedReachability {
+        let latest=deviceStatus(device)
+        let verified=savedStatus.state(device)
+        if latest.blocksConnection {return latest}
+        return latest == .available && verified.verified ? .available : verified
+    }
+    func connectionBlocked(_ device:Device)->Bool {deviceStatus(device).blocksConnection}
+    func reconcileStatus(target:SavedStatusTarget,status:SavedReachability) {
+        guard status.verified,let device=library.devices.first(where:{SavedStatusTarget($0)==target}),
+              let key=sessionHost(device),let prior=sessionErrors[key] else{return}
+        // Only clear conflicts actually explained/resolved by fresh metadata.
+        // Preserve unrelated codec/network/transfer and reverse-control errors.
+        if status.isLocal || (status == .available && [HostStatus.busyMessage,HostSessionEnd.locked.message,HostOfferConflict.localDevice.message].contains(prior)) ||
+            (status == .busy && prior == HostStatus.busyMessage) || (status == .locked && prior == HostSessionEnd.locked.message) {sessionErrors[key]=nil}
+    }
     @Published var loading = false
     @Published var error = ""
     @Published var closing = false
@@ -120,11 +164,12 @@ import SwiftUI
         generation = UUID()
         loading = false
     }
-    func refresh() {
+    func refresh(userInitiated:Bool=false) {
         cancelLookup()
         info = nil
         error = ""
         guard let item = current else { return }
+        if userInitiated,let key=sessionHost(item) {sessionErrors[key]=nil}
         let token = generation
         loading = true
         lookup = Task { [weak self] in
@@ -132,6 +177,7 @@ import SwiftUI
                 let (snapshot,_) = try await Host.inspect(item)
                 guard let self, self.generation == token else { return }
                 self.info = snapshot
+                if let target=SavedStatusTarget(item) {self.reconcileStatus(target:target,status:snapshot.savedReachability())}
                 self.loading = false
             } catch {
                 guard let self, self.generation == token else { return }
@@ -268,7 +314,7 @@ struct Home: View {
                     }
                     ForEach(model.library.devices) { device in
                         let active = device.id == model.current?.id && !model.isEditing && !model.addingDevice
-                        let status=savedStatus.state(device)
+                        let status=model.menuStatus(device)
                         let phase=model.phase(device)
                         let badge=phase?.rawValue ?? status.rawValue
                         Button { model.select(device.id) } label: {
@@ -345,21 +391,25 @@ struct Home: View {
                 Button { model.editing = device } label: { Image(systemName:"pencil") }
                     .buttonStyle(.bordered).buttonBorderShape(.circle).help("Edit device").accessibilityLabel("Edit device").disabled(phase != nil)
             }
+            let reachability=model.deviceStatus(device)
             HStack(spacing:7) {
-                Image(systemName:phase == nil ? (model.loading ? "clock" : model.info == nil ? "questionmark.circle" : model.info?.sessionLocked == true ? "lock.fill" : model.info?.busy == true ? "person.fill" : "checkmark.circle.fill") : "rectangle.stack.fill")
-                    .foregroundStyle(phase?.tint ?? (model.info == nil ? Color.secondary : model.info?.connectable == false ? Color.orange : Color.green))
-                Text(phase?.rawValue ?? (model.loading ? "Checking device…" : model.info == nil ? "Status unavailable" :
-                        model.info?.sessionLocked == true ? "Locked" : model.info?.busy == true ? "In use" : "Available"))
+                Image(systemName:phase == nil ? reachability.symbol : "rectangle.stack.fill")
+                    .foregroundStyle(phase?.tint ?? reachability.tint)
+                Text(phase?.rawValue ?? (reachability == .unknown ? "Status unavailable" : reachability.rawValue))
                     .font(.system(size:12,weight:.semibold))
                 if let info = model.info, info.platform != .unknown {
                     Text("·  \(info.platform.title)").font(.callout).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button { model.refresh();savedStatus.refresh() } label: { Label("Refresh",systemImage:"arrow.clockwise").font(.caption) }
+                Button { model.refresh(userInitiated:true);savedStatus.refresh() } label: { Label("Refresh",systemImage:"arrow.clockwise").font(.caption) }
                     .buttonStyle(.plain).foregroundStyle(.secondary).help("Refresh device status and displays")
             }.padding(.top,3)
-            if let info=model.info,info.sessionLocked,phase==nil {
-                Label(info.lockExplanation,systemImage:"lock").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+            if phase==nil && reachability.isLocal {
+                Label(reachability.explanation,systemImage:"laptopcomputer").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+            } else if reachability == .locked,phase==nil {
+                Label(model.info?.lockExplanation ?? SavedReachability.locked.explanation,systemImage:"lock").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+            } else if reachability == .busy,phase==nil {
+                Text("Another viewer is connected. Disconnect it on that device before connecting here.").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             }
             }.modifier(DeviceIdentityCard())
 
@@ -409,15 +459,15 @@ struct Home: View {
                 Label(error,systemImage:"exclamationmark.circle").foregroundStyle(.red)
                     .font(.callout).fixedSize(horizontal:false,vertical:true)
             }
-            if !model.error.isEmpty && phase == nil {
+            if !model.error.isEmpty && phase == nil && !model.deviceStatus(device).isLocal {
                 Label(model.error,systemImage:"exclamationmark.circle").foregroundStyle(.red)
                     .font(.callout).fixedSize(horizontal:false,vertical:true)
             }
             HStack(spacing:12) {
                 Image(systemName:phase == nil ? (model.startSessionsWithControl ? "cursorarrow.rays" : "eye") : "rectangle.on.rectangle").foregroundStyle(.secondary).accessibilityHidden(true)
                 VStack(alignment:.leading,spacing:2) {
-                    Text(phase == nil ? (model.startSessionsWithControl ? "Control on when ready" : "View only at first") : "Independent session").font(.system(size:13,weight:.semibold))
-                    Text(phase == nil ? (model.startSessionsWithControl ? "Only if this session remains focused." : "Enable Control inside the session.") : "Control follows the focused, armed window.").font(.caption).foregroundStyle(.secondary)
+                    Text(phase == nil ? (model.deviceStatus(device).isLocal ? "Local device" : model.startSessionsWithControl ? "Control on when ready" : "View only at first") : "Independent session").font(.system(size:13,weight:.semibold))
+                    Text(phase == nil ? (model.deviceStatus(device).isLocal ? "View this Mac on another computer or phone." : model.startSessionsWithControl ? "Only if this session remains focused." : "Enable Control inside the session.") : "Control follows the focused, armed window.").font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer(minLength:4)
                 if phase != nil && phase != .disconnecting {
@@ -425,10 +475,10 @@ struct Home: View {
                         .help("Disconnect this computer").accessibilityLabel("Disconnect this computer")
                 }
                 Button { model.launch?() } label: {
-                    HStack(spacing:8) { Text(phase == nil ? "Connect" : "Show window"); Image(systemName:phase == nil ? "arrow.right" : "rectangle.on.rectangle") }
+                    HStack(spacing:8) { Text(phase == nil ? (model.deviceStatus(device).isLocal ? "This Mac" : "Connect") : "Show window"); Image(systemName:phase == nil ? (model.deviceStatus(device).isLocal ? "laptopcomputer" : "arrow.right") : "rectangle.on.rectangle") }
                         .fontWeight(.semibold).padding(.horizontal,5)
                 }.modifier(AccentButton()).keyboardShortcut(.defaultAction)
-                .disabled(phase == .disconnecting || (phase == nil && model.info?.connectable == false))
+                .disabled(phase == .disconnecting || (phase == nil && model.connectionBlocked(device)))
             }.padding(.vertical,3)
         }
     }

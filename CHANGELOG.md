@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.7.9
+
+- Recognize the host’s verified `sameDevice` flag. This Mac and This Mac · In use are shown separately in saved devices, detail and menu bar; self-view is disabled before any offer. Existing incoming sessions are not interrupted. Discovery identifies the local device rather than proposing a new remote connection.
+- Explain official self-view, reverse-control and locked offer conflicts without displaying arbitrary remote error text or switching direction. Newer status supersedes stale busy/locked detail, and resolved availability conflicts no longer remain as old red errors. Manual Refresh clears the previous attempt for that device; unrelated failures remain visible until retry/refresh.
+- No changes to host settings, connections, private Tailnet routing, Control preferences or signed updates. Offline native fixtures cover strict same-device metadata, real mocked HTTPS responses, status transitions and action gating.
+
 ## v0.7.8
 
 - Native menu bar for saved devices, shared availability badges, explicit quick connection or existing session focus, refresh, main window, updates and Quit. The optional keep-running preference defaults off; closing the hub does not connect to any remote host. The menu and Devices hub share one bounded, validated status monitor; an explicit refresh may finish one round after menu dismissal but idle hidden polling stops. Closing a remote window still disconnects it; switching into the menu releases held Control. A failed menu connection returns to the affected device instead of disappearing into a hidden hub. Native menu actions, close/reopen, stale/locked/busy target gating, update/quit and persistence were tested offline. No live throughput or new host setup was tested.

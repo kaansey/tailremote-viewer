@@ -13,6 +13,7 @@ run() {
 }
 run fixture
 grep -q 'Update policy:' "$scratch/fixture"
+grep -q 'PASS verified local-device guard:' "$scratch/fixture"
 grep -q 'PASS native menu bar:' "$scratch/fixture"
 grep -q 'PASS native Displays toolbar/popover' "$scratch/fixture"
 grep -q 'PASS display FPS:' "$scratch/fixture"

@@ -8,9 +8,9 @@
 
 Connect to your own TailRemote hosts over Tailscale, without opening a browser.
 
-**Latest downloadable version: v0.7.8 · macOS / Apple Silicon (arm64)**
+**Latest downloadable version: v0.7.9 · macOS / Apple Silicon (arm64)**
 
-[**Download DMG for macOS (Apple Silicon)**](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.8/TailRemote-Viewer-0.7.8-macOS-arm64.dmg) · [DMG SHA-256](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.8/TailRemote-Viewer-0.7.8-macOS-arm64.dmg.sha256) · [ZIP alternative](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.8/TailRemote-Viewer-0.7.8-macOS-arm64.zip) · [ZIP SHA-256](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.8/TailRemote-Viewer-0.7.8-macOS-arm64.sha256) · [Releases](https://github.com/kaansey/tailremote-viewer/releases) · [Build from source](#build-from-source)
+[**Download DMG for macOS (Apple Silicon)**](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.9/TailRemote-Viewer-0.7.9-macOS-arm64.dmg) · [DMG SHA-256](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.9/TailRemote-Viewer-0.7.9-macOS-arm64.dmg.sha256) · [ZIP alternative](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.9/TailRemote-Viewer-0.7.9-macOS-arm64.zip) · [ZIP SHA-256](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.9/TailRemote-Viewer-0.7.9-macOS-arm64.sha256) · [Releases](https://github.com/kaansey/tailremote-viewer/releases) · [Build from source](#build-from-source)
 
 </div>
 
@@ -54,7 +54,7 @@ See [CHANGELOG.md](CHANGELOG.md) for release history, benchmark results and test
 
 **Requirements:** an Apple Silicon Mac (macOS 14 or newer), Tailscale on your Mac, and a reachable [TailRemote](https://github.com/LewisOrton/tailremote) host. The viewer was tested against TailRemote v2.4.0; other hosts and versions may vary. Intel Macs are not included in this release.
 
-1. Download the [Apple Silicon DMG](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.8/TailRemote-Viewer-0.7.8-macOS-arm64.dmg) and open the disk image.
+1. Download the [Apple Silicon DMG](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.9/TailRemote-Viewer-0.7.9-macOS-arm64.dmg) and open the disk image.
 2. Drag **TailRemote Viewer** onto the **Applications** folder shortcut, then eject the disk image. If using the ZIP instead, extract it and copy the app to Applications.
 3. Open the installed app from Applications. See the first-launch guidance above and the DMG’s START HERE instructions. On a first launch, the device library is empty.
 4. Choose **Add device → Find devices** on first launch, or select **Add device** in the sidebar. If a host is not listed, check one known private HTTPS address (for example `https://workstation.example.ts.net:7443`) or add it manually.
@@ -76,13 +76,13 @@ If no saved host establishes a tailnet, review an unverified nearby advertisemen
 
 ## Saved device status
 
-The sidebar and menu bar list the status of each saved TailRemote computer. Green **Available** means its private HTTPS service and metadata responded; orange **In use** means the host reports another connection, and **Locked** means it reports a locked session. Locally open sessions show their own connection phase. **Unreachable** means it could not be verified, not necessarily that the computer is powered off. **Not checked** means no recent verified response. Click the refresh icon next to **Saved Devices** to check again. Status checks run while the foreground Devices hub is visible and focused, or while the status menu is open. An explicit menu refresh may finish one bounded round after dismissal; no recurring polling runs while both are hidden. They use read-only metadata for saved computers, skip active sessions and never start a connection or remote control. The footer shows the installed viewer’s version.
+The sidebar and menu bar list the status of each saved TailRemote computer. Green **Available** means its private HTTPS service and metadata responded; orange **In use** means the host reports another connection, and **Locked** means it reports a locked session. **This Mac** identifies your local computer; you can view it from another device, but cannot open a remote session to it from the same Mac. **This Mac · In use** means an incoming viewer is connected. Locally open sessions show their own connection phase. **Unreachable** means it could not be verified, not necessarily that the computer is powered off. **Not checked** means no recent verified response. Click the refresh icon next to **Saved Devices** to check again. Status checks run while the foreground Devices hub is visible and focused, or while the status menu is open. An explicit menu refresh may finish one bounded round after dismissal; no recurring polling runs while both are hidden. They use read-only metadata for saved computers, skip active sessions and never start a connection or remote control. The footer shows the installed viewer’s version.
 
 ![Saved device status and version, synthetic native preview](docs/saved-status.png)
 
 ## Menu bar
 
-Click the TailRemote icon in the macOS menu bar to see verified availability of your saved devices. Choose an available host to open its native viewer, or select an already connected one to bring that window forward. Locked, in-use and unreachable hosts cannot be quick-connected. Refresh Status checks only saved private endpoints; the menu and Devices hub use one shared monitor. No status requests run while both are hidden and idle. In Settings or the menu, enable **Keep running in menu bar when closing window** if you want to close Devices without quitting. This is off by default; the Dock icon remains available. Quit explicitly from the menu or with Command–Q. Existing sessions retain their own windows and closing a remote window still disconnects it. Signed updates wait for the usual explicit quit and never interrupt a session.
+Click the TailRemote icon in the macOS menu bar to see verified availability of your saved devices. Choose an available host to open its native viewer, or select an already connected one to bring that window forward. Locked, in-use, unreachable and local-device entries cannot be quick-connected. Refresh Status checks only saved private endpoints; the menu and Devices hub use one shared monitor. No status requests run while both are hidden and idle. In Settings or the menu, enable **Keep running in menu bar when closing window** if you want to close Devices without quitting. This is off by default; the Dock icon remains available. Quit explicitly from the menu or with Command–Q. Existing sessions retain their own windows and closing a remote window still disconnects it. Signed updates wait for the usual explicit quit and never interrupt a session.
 
 ## Quick start
 
@@ -117,7 +117,7 @@ Use the speaker button to request sound from the connected host. Every new conne
 
 ## Build from source
 
-The source for this release, including build scripts, is the [matching source tag](https://github.com/kaansey/tailremote-viewer/tree/v0.7.8).
+The source for this release, including build scripts, is the [matching source tag](https://github.com/kaansey/tailremote-viewer/tree/v0.7.9).
 
 Install Apple's Command Line Tools if needed:
 
@@ -130,7 +130,7 @@ Clone the repo and build the native arm64 app:
 ```sh
 git clone https://github.com/kaansey/tailremote-viewer.git
 cd tailremote-viewer
-git checkout v0.7.8
+git checkout v0.7.9
 bash build.sh
 open "TailRemote Viewer.app"
 ```

@@ -3,13 +3,17 @@ import Foundation
 import SwiftUI
 
 enum SavedReachability:String,Sendable {
-    case unknown="Not checked", checking="Checking…", available="Available", busy="In use", locked="Locked", unreachable="Unreachable"
+    case unknown="Not checked", checking="Checking…", available="Available", busy="In use", locked="Locked", unreachable="Unreachable", localDevice="This Mac", localBusy="This Mac · In use"
+    var isLocal:Bool {self == .localDevice || self == .localBusy}
+    var blocksConnection:Bool {isLocal || self == .busy || self == .locked}
+    var verified:Bool {self == .available || blocksConnection}
+    var symbol:String {switch self {case .available:return "checkmark.circle.fill";case .busy:return "person.fill";case .locked:return "lock.fill";case .localDevice,.localBusy:return "laptopcomputer";case .checking:return "clock";case .unknown,.unreachable:return "questionmark.circle"}}
     var tint:Color {
         switch self {
         case .available:return .green
-        case .busy,.locked:return .orange
+        case .busy,.locked,.localBusy:return .orange
         case .unreachable:return .red
-        case .checking,.unknown:return .secondary
+        case .checking,.unknown,.localDevice:return .secondary
         }
     }
     var explanation:String {
@@ -20,7 +24,16 @@ enum SavedReachability:String,Sendable {
         case .unreachable:return "Couldn’t verify this TailRemote host. It may be offline, unavailable, or disconnected from Tailscale."
         case .checking:return "Checking the saved host’s private HTTPS status."
         case .unknown:return "No recent verified response."
+        case .localDevice:return HostOfferConflict.localDevice.message
+        case .localBusy:return HostOfferConflict.localDevice.message+" An incoming session is active."
         }
+    }
+}
+
+extension HostStatus {
+    func savedReachability(viewing:Bool=false)->SavedReachability {
+        if sameDevice {return busy || viewing ? .localBusy : .localDevice}
+        return sessionLocked ? .locked : busy || viewing ? .busy : .available
     }
 }
 
@@ -65,11 +78,13 @@ protocol SavedStatusTransport:AnyObject,Sendable {
         self.makeTransport=makeTransport;self.cadence=cadence;self.limit=limit;self.debounce=debounce;self.freshness=freshness
     }
     var hasTargets:Bool {!targets.isEmpty}
-    func state(_ device:Device)->SavedReachability {
+    var onVerifiedStatus:((SavedStatusTarget,SavedReachability)->Void)?
+    func observation(_ device:Device)->(status:SavedReachability,time:TimeInterval)? {
         guard let target=SavedStatusTarget(device),let entry=entries[device.id],entry.target==target,
-              entry.status == .checking || ProcessInfo.processInfo.systemUptime-entry.time <= freshness else{return .unknown}
-        return entry.status
+              entry.status == .checking || ProcessInfo.processInfo.systemUptime-entry.time <= freshness else{return nil}
+        return (entry.status,entry.time)
     }
+    func state(_ device:Device)->SavedReachability {observation(device)?.status ?? .unknown}
     func configure(saved:[Device], excluding:Set<String>) {
         let next=saved.compactMap(SavedStatusTarget.init).filter{!excluding.contains($0.endpoint.host)}
         guard next != targets else{return}
@@ -104,6 +119,7 @@ protocol SavedStatusTransport:AnyObject,Sendable {
     private func write(_ status:SavedReachability,target:SavedStatusTarget) {
         guard targets.contains(target) else{return}
         entries[target.id]=Entry(target:target,status:status,time:ProcessInfo.processInfo.systemUptime)
+        if status.verified {onVerifiedStatus?(target,status)}
     }
     private func halt(markTimeout:Bool=false) {
         generation=UUID();round?.cancel();round=nil;timer?.cancel();timer=nil;deadline?.cancel();deadline=nil
@@ -148,7 +164,7 @@ protocol SavedStatusTransport:AnyObject,Sendable {
                                 try Task.checkCancellation()
                                 let result=try await client.probeSaved(target.endpoint)
                                 try Task.checkCancellation()
-                                return (target,result == .available || result == .busy || result == .locked ? result : .unreachable)
+                                return (target,result.verified ? result : .unreachable)
                             } catch {return (target,.unreachable)}
                         }
                     }

@@ -297,6 +297,9 @@ import SwiftUI
             return
         }
         if args.contains("--fixture") {
+            if let i=args.firstIndex(of:"--local-device-proof"),i+1<args.count {
+                Task {do {try await localDeviceFixture(folder:URL(fileURLWithPath:args[i+1],isDirectory:true))} catch {print("Local device fixture failed",error);exit(1)};NSApp.terminate(nil)};return
+            }
             if let i=args.firstIndex(of:"--menu-bar-proof"),i+1<args.count {
                 Task {do {try await menuBarFixture(folder:URL(fileURLWithPath:args[i+1],isDirectory:true))} catch {print("Menu bar fixture failed",error);exit(1)};NSApp.terminate(nil)};return
             }
@@ -332,7 +335,7 @@ import SwiftUI
             testPermissionFallback()
             testPermissionGuide()
             transferFixture()
-            Task { try! await menuBarFixture(folder:nil); await savedStatusFixture(); await upstream250Fixture(); await displayControlsFixture(); await transferHTTPFixture(); try! await testMediaOptions(); try! await multiFixture(proofs:false); NSApp.terminate(nil) }
+            Task { try! await localDeviceFixture(folder:nil);try! await menuBarFixture(folder:nil);await savedStatusFixture(); await upstream250Fixture(); await displayControlsFixture(); await transferHTTPFixture(); try! await testMediaOptions(); try! await multiFixture(proofs:false); NSApp.terminate(nil) }
             return
         }
         if smoke {

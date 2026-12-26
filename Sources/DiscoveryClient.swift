@@ -72,7 +72,7 @@ final class DiscoveryClient:NSObject,URLSessionTaskDelegate,SavedStatusTransport
         let (device,payload)=try await verifiedPayload(endpoint)
         let status=try HostStatus(payload)
         guard status.platform != .unknown else{throw ViewerError("Unverified host status.")}
-        return status.sessionLocked ? .locked : status.busy || device.viewing ? .busy : .available
+        return status.savedReachability(viewing:device.viewing)
     }
     func peers(_ verified:DiscoveredDevice,deadline:TimeInterval) async throws->[DiscoveryCandidate] {
         // TailRemote 2.5 populates the peer cache asynchronously. An exact

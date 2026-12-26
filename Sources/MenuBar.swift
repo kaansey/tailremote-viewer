@@ -23,9 +23,9 @@ struct MenuDeviceRow {
             intent=status == .available ? .connect : .none
             switch status {
             case .available:tint = .systemGreen
-            case .busy,.locked:tint = .systemOrange
+            case .busy,.locked,.localBusy:tint = .systemOrange
             case .unreachable:tint = .systemRed
-            case .checking,.unknown:tint = .secondaryLabelColor
+            case .checking,.unknown,.localDevice:tint = .secondaryLabelColor
             }
             explanation=intent == .connect ? "Connect to \(device.name). TailRemote rechecks the host before connecting." : status.explanation
         }
@@ -131,7 +131,7 @@ struct MenuDeviceRow {
             // Stale menu entries cannot connect to another address reusing
             // a saved UUID, or resurrect an entry deleted while menu was open.
             guard let device=dashboard.library.devices.first(where:{SavedStatusTarget($0)==target}),
-                  let row=MenuDeviceRow(device:device,status:dashboard.savedStatus.state(device),phase:dashboard.phase(device)) else {
+                  let row=MenuDeviceRow(device:device,status:dashboard.menuStatus(device),phase:dashboard.phase(device)) else {
                 item.isEnabled=false;item.title="Device changed · reopen menu";item.image=nil;continue
             }
             item.title=row.title
@@ -154,7 +154,7 @@ struct MenuDeviceRow {
         guard !closed,let app,!app.terminating,
               let target=sender.representedObject as? SavedStatusTarget,
               let device=app.dashboard.library.devices.first(where:{SavedStatusTarget($0)==target}),
-              let row=MenuDeviceRow(device:device,status:app.dashboard.savedStatus.state(device),phase:app.dashboard.phase(device)),
+              let row=MenuDeviceRow(device:device,status:app.dashboard.menuStatus(device),phase:app.dashboard.phase(device)),
               row.intent != .none else{return}
         if row.intent == .connect,app.softwareUpdates?.blocksConnection == true {return}
         if let onConnect {onConnect(device);return}
