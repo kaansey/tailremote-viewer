@@ -97,6 +97,7 @@ import SwiftUI
     var decodedWindow = RateWindow()
     var shownWindow = RateWindow()
     var terminating = false
+    var softwareUpdates:ViewerUpdates?
     var rounds = 0
 
     func applicationDidFinishLaunching(_ note:Notification) {
@@ -107,6 +108,8 @@ import SwiftUI
         let appMenu = NSMenu()
         root.submenu = appMenu
         appMenu.addItem(withTitle:"Settings…",action:#selector(showCurrentSettings),keyEquivalent:",").target = self
+        appMenu.addItem(withTitle:"Check for Updates…",action:#selector(checkSoftwareUpdates),keyEquivalent:"").target = self
+        appMenu.addItem(withTitle:"Software Update Settings…",action:#selector(showSoftwareUpdateSettings),keyEquivalent:"").target = self
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle:"Close Window", action:#selector(NSWindow.performClose(_:)),keyEquivalent:"w")
         appMenu.addItem(withTitle:"Quit TailRemote Viewer",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
@@ -130,6 +133,7 @@ import SwiftUI
         NSApp.windowsMenu = windows.submenu
         NSApp.mainMenu = menu
         configureWindow()
+        if !args.dropFirst().contains(where:{$0.hasPrefix("--")}) {softwareUpdates=ViewerUpdates(app:self)}
         if args.contains("--multi-proof") {
             Task {
                 do { try await multiFixture(proofs:true) }
@@ -271,6 +275,8 @@ import SwiftUI
             return
         }
         if args.contains("--fixture") {
+            if let i=args.firstIndex(of:"--update-proof"),i+1<args.count {try! softwareUpdateFixture(folder:URL(fileURLWithPath:args[i+1],isDirectory:true));NSApp.terminate(nil);return}
+            UpdatePolicy.fixture()
             precondition(screen.bounds.width > 600 && screen.bounds.height > 300)
             precondition(welcome.frame.width > 600 && welcome.frame.height > 300)
             print("Window layout", screen.bounds.size, "home", welcome.frame.size)
@@ -410,6 +416,7 @@ import SwiftUI
 
     @objc func toggle() {
         if peer != nil { stop(smoke ? "Read-only test finished" : "Disconnected"); return }
+        if let updates=coordinator.softwareUpdates,updates.blocksConnection {updates.connectionBlocked();return}
         guard var device = dashboard.current, !dashboard.closing else { return }
         // Only a deliberate opening via the Devices hub is eligible. A smoke
         // test, background task, return to an existing window or old session

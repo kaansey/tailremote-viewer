@@ -141,8 +141,14 @@ extension App {
         menu.addItem(withTitle:"Only when the new session is ready and remains focused",action:nil,keyEquivalent:"").isEnabled = false
         menu.addItem(.separator())
         menu.addItem(withTitle:"Release control     ⌃⌥Esc",action:nil,keyEquivalent:"").isEnabled = false
+        menu.addItem(.separator())
+        menu.addItem(.sectionHeader(title:"Software Update"))
+        menu.addItem(withTitle:"Check for Updates…",action:#selector(checkSoftwareUpdates),keyEquivalent:"").target=self
+        menu.addItem(withTitle:"Software Update Settings…",action:#selector(showSoftwareUpdateSettings),keyEquivalent:"").target=self
         return menu
     }
+    @objc func checkSoftwareUpdates() {coordinator.softwareUpdates?.check()}
+    @objc func showSoftwareUpdateSettings() {coordinator.softwareUpdates?.showPreferences()}
     @objc func openSettings() {
         initialControl.cancel()
         sendSwitchAfterMenu = false

@@ -51,6 +51,7 @@ extension App {
             if dashboard.openSessions[host] != .disconnecting { old.win.makeKeyAndOrderFront(nil) }
             return
         }
+        if let updates=coordinator.softwareUpdates,updates.blocksConnection {updates.connectionBlocked();return}
         guard let child = reserve(device) else { return }
         child.configureWindow()
         child.win.setFrameOrigin(NSPoint(x:win.frame.origin.x+CGFloat(children.count*22),

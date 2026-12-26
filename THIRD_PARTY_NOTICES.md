@@ -24,3 +24,11 @@ The viewer does not include TailRemote's host binaries or automatically install 
 
 ### Custom WebRTC audio device declaration
 The M158 macOS framework implements the custom audio-device protocol but omits its declaration header. ThirdParty/AudioDeviceSupport/RTCAudioDevice.h is copied from TailRemote v2.4.0 (macos/Sources/RTCAudioDeviceSupport/include/RTCAudioDevice.h), originally copyright WebRTC project authors; its BSD license is alongside the header. The viewer's CoreAudio adapter is output-only and never uses a microphone.
+
+## Sparkle
+
+The embedded Sparkle.framework is the official Sparkle 2.11.1 distribution, unmodified except packaging/signing.
+- Release: https://github.com/sparkle-project/Sparkle/releases/tag/2.11.1
+- Source: https://github.com/sparkle-project/Sparkle/tree/2.11.1
+- Distribution SHA-256: `d1ab0b72bb04127d1bc3c530a65521a69399149c772d18937e4b5a18a73ade98`
+- License and the bundled third-party notices: [ThirdParty/Sparkle-LICENSE.txt](ThirdParty/Sparkle-LICENSE.txt).

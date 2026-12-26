@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.7.4
+
+- Native Sparkle software update menu and settings panel. Separate opt-in automatic checks and verified update installation on normal quit; both default off. No automatic restart, no update check during remote sessions/transfers, and no new connection while an interactive update flow is in progress. Restart is explicit.
+- Sparkle 2.11.1 pin and license, signed appcast bound to the exact viewer ID, signed archives verified before extraction, no package or delta updates, strict newer build and repository release-asset policy. The release embeds the owner’s dedicated pinned public key; the archive and feed are signed and checked by the release build.
+- Disposable ad-hoc Sparkle v1→v2 installed and relaunched preserving preferences; changed archive, incorrect signature, changed/forged feed, wrong feed/payload bundle ID and downgrade rejected. Automatic update installed only after normal quit without relaunch. Native app offline settings/menu, active-session veto and full regression suite passed. The public end-to-end update route and actual installed viewer update require a later release to exercise; Gatekeeper/Accessibility behavior is not guaranteed by Sparkle signing.
+
 ## v0.7.3
 
 - **Native Add Device discovery:** user-started, bounded read-only metadata search using saved/explicitly confirmed TailRemote hosts, their same-tailnet peers, and advertised nearby TailRemote services. Verified results show the host-provided name, independently checked OS, online status and whether already saved. Nearby advertisements outside the known tailnet require explicit HTTPS address confirmation. Manual entry remains available, including offline devices. Nothing is connected, woken, or controlled automatically.

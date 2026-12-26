@@ -21,3 +21,11 @@ devices.json
 Tests/*
 !Tests/check.sh
 !Tests/preferences.sh
+
+!Tests/UpdaterProof/
+!Tests/UpdaterProof/main.m
+!Tests/UpdaterProof/pubkey.swift
+!Tests/UpdaterProof/run.py
+# Never commit locally generated Sparkle private seeds or key exports. Only Updates/public-key.txt is public.
+*.pem
+*.seed

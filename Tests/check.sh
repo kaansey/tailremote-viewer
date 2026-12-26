@@ -12,6 +12,7 @@ run() {
     cat "$scratch/$logfile"
 }
 run fixture
+grep -q 'Update policy:' "$scratch/fixture"
 grep -q 'PASS native Displays toolbar/popover' "$scratch/fixture"
 grep -q 'PASS native discovery picker state' "$scratch/fixture"
 grep -q 'PASS native receiver ICE route policy:' "$scratch/fixture"
@@ -25,6 +26,9 @@ grep -q 'PASS real SDK receive-only audio SDP' "$scratch/fixture"
 grep -q 'PASS native independent sound/mode' "$scratch/fixture"
 grep -q 'PASS independent device profiles' "$scratch/fixture"
 grep -q 'PASS separate file upload targets' "$scratch/fixture"
+run update --update-proof "$scratch/update-proof"
+grep -q 'Software Update fixture:' "$scratch/update"
+[[ -s "$scratch/update-proof/update-settings.png" ]]
 run save --save-test "$profile"
 run restore --restore-test "$profile"
 grep -q 'PASS restored' "$scratch/restore"
