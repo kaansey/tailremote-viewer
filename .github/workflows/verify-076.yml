@@ -1,0 +1,68 @@
+name: Verify 0.7.6 release candidate
+on:
+  push:
+    branches: [verify/automatic-fps-0.7.6]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: macos-26
+    timeout-minutes: 12
+    env:
+      BASE: TailRemote-Viewer-0.7.6-macOS-arm64
+    steps:
+      - name: Fetch and verify the exact locally built draft ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          gh api -H 'Accept: application/octet-stream' repos/kaansey/tailremote-viewer/releases/assets/943550970 > "$BASE.zip"
+          echo "b116d7a6de80f444ca43f34844dcc8e7498d6f6bf3f5e07b178b2e256591aa27  $BASE.zip" > "$BASE.sha256"
+          shasum -a 256 -c "$BASE.sha256"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check release identity, architecture and signature
+        run: |
+          ditto -x -k "$RUNNER_TEMP/$BASE.zip" .
+          python3 Updates/verify-release.py "TailRemote Viewer.app" "$RUNNER_TEMP/$BASE.zip" Info.plist Updates/public-key.txt
+      - name: Exercise all offline native and standalone regressions
+        run: bash Tests/check.sh
+      - name: Check the native dark, light and compact layouts
+        run: |
+          open -n -g -W --stdout "$RUNNER_TEMP/layout.log" --stderr "$RUNNER_TEMP/layout.err" "TailRemote Viewer.app" --args --fixture --saved-status-proof "$RUNNER_TEMP/layout"
+          cat "$RUNNER_TEMP/layout.log"
+          grep -q 'PASS actual native saved-status' "$RUNNER_TEMP/layout.log"
+      - name: Inspect a failed test
+        if: failure()
+        run: |
+          find "$HOME/Library/Logs/DiagnosticReports" -name 'TailRemoteViewer*.ips' -exec head -c 8000 {} \; || true
+      - name: Create and mount the DMG and compare the entire app
+        run: |
+          bash Packaging/build-dmg.sh "$RUNNER_TEMP/$BASE.zip" "$RUNNER_TEMP/$BASE.sha256" "$RUNNER_TEMP/dist"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: verified-installer
+          path: |
+            ${{ runner.temp }}/dist/*.dmg
+            ${{ runner.temp }}/dist/*.dmg.sha256
+            ${{ runner.temp }}/layout/Saved-Status-*.png
+          retention-days: 1
+          if-no-files-found: error
+          compression-level: 0
+  updater:
+    runs-on: macos-26
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Run disposable Sparkle tests using only ephemeral keys and loopback
+        run: |
+          mkdir -p "$RUNNER_TEMP/sdk"
+          curl -q -fsSL --retry 2 --proto '=https' --proto-redir '=https' -o "$RUNNER_TEMP/sdk.tar.xz" 'https://github.com/sparkle-project/Sparkle/releases/download/2.11.1/Sparkle-2.11.1.tar.xz'
+          echo "d1ab0b72bb04127d1bc3c530a65521a69399149c772d18937e4b5a18a73ade98  $RUNNER_TEMP/sdk.tar.xz" | shasum -a 256 -c -
+          tar -xf "$RUNNER_TEMP/sdk.tar.xz" -C "$RUNNER_TEMP/sdk"
+          python3 Tests/UpdaterProof/run.py "$RUNNER_TEMP/sdk" "$RUNNER_TEMP/update-proof"
+
