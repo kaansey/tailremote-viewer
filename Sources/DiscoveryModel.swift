@@ -15,6 +15,7 @@ import SwiftUI
     private var browser:NWBrowser?,job:Task<Void,Never>?,browseTimer:Task<Void,Never>?,deadline:Task<Void,Never>?
     private var client:DiscoveryClient?
     private var generation=UUID(),checked=Set<String>(),approvedSuffixes=Set<String>()
+    private var searchDeadline:TimeInterval=0
     private var demo=false
     private let queue=DispatchQueue(label:"TailRemote.BonjourDiscovery")
 
@@ -52,7 +53,7 @@ import SwiftUI
             // No recursion or automatic traversal from newly listed peers.
             for seed in verified {
                 guard self.isActive(token) else{return}
-                if let peers=try? await transport.peers(seed){candidates += peers}
+                if let peers=try? await transport.peers(seed,deadline:self.searchDeadline){candidates += peers}
             }
             let remaining=4-(ProcessInfo.processInfo.systemUptime-started)
             if remaining>0 {try? await Task.sleep(nanoseconds:UInt64(remaining*1_000_000_000))}
@@ -82,7 +83,7 @@ import SwiftUI
                 let item=try await transport.verify(candidate.endpoint)
                 guard self.isActive(token) else{return}
                 self.insert(item);self.approvedSuffixes.insert(item.endpoint.suffix)
-                let peers=(try? await transport.peers(item)) ?? []
+                let peers=(try? await transport.peers(item,deadline:self.searchDeadline)) ?? []
                 guard self.isActive(token) else{return}
                 let sameTailnet=self.nearby.filter{$0.endpoint.suffix==item.endpoint.suffix}
                 _=await self.verify(peers+sameTailnet,token:token,transport:transport)
@@ -104,6 +105,7 @@ import SwiftUI
         self.notice=notice;stop()
     }
     private func armDeadline(token:UUID) {
+        searchDeadline=ProcessInfo.processInfo.systemUptime+22
         deadline=Task { [weak self] in
             try? await Task.sleep(nanoseconds:22_000_000_000)
             guard let self,self.isActive(token) else{return}

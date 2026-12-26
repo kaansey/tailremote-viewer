@@ -59,27 +59,28 @@ extension App {
         let a=Device(name:"Linux Desktop",origin:"https://linux.example.ts.net:7443")
         let b=Device(name:"Workstation",origin:"https://work.example.ts.net:7443")
         let c=Device(name:"Busy PC",origin:"https://busy.example.ts.net:7443")
+        let locked=Device(name:"Locked PC",origin:"https://locked.example.ts.net:7443")
         let excluded=Device(name:"Active session",origin:"https://active.example.ts.net:7443")
         let invalid=Device(name:"Invalid",origin:"http://unsafe.example.com:7443")
         let fake=FakeSavedStatusTransport {
             if $0.host.hasPrefix("work.") {throw ViewerError("fixture timeout")}
-            return $0.host.hasPrefix("busy.") ? .busy : .available
+            return $0.host.hasPrefix("busy.") ? .busy : $0.host.hasPrefix("locked.") ? .locked : .available
         }
         let monitor=SavedDeviceStatusMonitor(makeTransport:{fake},debounce:10_000_000)
-        monitor.configure(saved:[a,b,c,excluded,invalid],excluding:["active.example.ts.net"])
+        monitor.configure(saved:[a,b,c,locked,excluded,invalid],excluding:["active.example.ts.net"])
         precondition(monitor.state(a) == .unknown && fake.captured.isEmpty)
         monitor.setVisible(true)
         await waitStatus{monitor.state(a) == .checking}
         precondition(monitor.state(b) == .checking && monitor.state(c) == .checking)
         await waitStatus{!monitor.checking}
-        precondition(monitor.state(a) == .available && monitor.state(b) == .unreachable && monitor.state(c) == .busy)
-        precondition(Set(fake.captured)==Set(["linux.example.ts.net","work.example.ts.net","busy.example.ts.net"]) && fake.maximum<=3)
+        precondition(monitor.state(a) == .available && monitor.state(b) == .unreachable && monitor.state(c) == .busy && monitor.state(locked) == .locked)
+        precondition(Set(fake.captured)==Set(["linux.example.ts.net","work.example.ts.net","busy.example.ts.net","locked.example.ts.net"]) && fake.maximum<=3)
         precondition(monitor.state(excluded) == .unknown && monitor.state(invalid) == .unknown && fake.closed)
         let firstCount=fake.captured.count
         monitor.refresh()
         await waitStatus{monitor.checking}
         await waitStatus{!monitor.checking}
-        precondition(fake.captured.count==firstCount+3)
+        precondition(fake.captured.count==firstCount+4)
         monitor.setVisible(false)
         let before=fake.captured.count;monitor.refresh()
         try? await Task.sleep(nanoseconds:80_000_000)
@@ -127,7 +128,7 @@ extension App {
                 minimized:bit(5),occluded:bit(6),welcome:bit(7),terminating:bit(8))
             precondition(actual == (bit(0)&&bit(1)&&bit(2)&&bit(3)&&bit(4) && !bit(5) && !bit(6)&&bit(7) && !bit(8)))
         }
-        print("PASS saved-device sidebar: checking/available/busy/unreachable, saved-only/excluded-session, concurrency, refresh visibility, stale origin/cancel/timeout, accessible label and bundle-derived version")
+        print("PASS saved-device sidebar: checking/available/busy/locked/unreachable, saved-only/excluded-session, concurrency, refresh visibility, stale origin/cancel/timeout, accessible label and bundle-derived version")
 
         let endpoint=DiscoveryEndpoint("https://seed.example.ts.net:7443")!
         let identity:[String:Any]=["service":"tailremote","name":"Fixture","deviceType":"desktop","viewing":false]
@@ -169,8 +170,8 @@ extension App {
             c=try Device(name:"Workshop PC",origin:"workshop.example.ts.net:7443").normalized(),
             d=try Device(name:"Studio",origin:"studio.example.ts.net:7443").normalized()
         dashboard.cancelLookup();dashboard.library=Library(devices:[a,b,c,d],selected:a.id);dashboard.editing=nil
-        dashboard.info=try HostStatus(["platform":"linux","connections":0,"displays":[["id":"demo","name":"Example display","width":1920,"height":1080,"primary":true]]])
-        dashboard.savedStatus.fixtureState([(a,.available),(b,.unreachable),(c,.checking),(d,.busy)])
+        dashboard.info=try HostStatus(["platform":"linux","connections":0,"sessionLocked":true,"canUnlock":true,"displays":[["id":"demo","name":"Example display","width":1920,"height":1080,"primary":true]]])
+        dashboard.savedStatus.fixtureState([(a,.locked),(b,.unreachable),(c,.checking),(d,.busy)])
         showWelcome(true)
         let version=Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String
         precondition(peer==nil && children.isEmpty && version?.isEmpty == false && Home.bundleVersion()==version)

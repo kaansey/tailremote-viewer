@@ -333,10 +333,10 @@ struct Home: View {
                     .buttonStyle(.bordered).buttonBorderShape(.circle).help("Edit device").accessibilityLabel("Edit device").disabled(phase != nil)
             }
             HStack(spacing:7) {
-                Image(systemName:phase == nil ? (model.loading ? "clock" : model.info == nil ? "questionmark.circle" : model.info?.busy == true ? "person.fill" : "checkmark.circle.fill") : "rectangle.stack.fill")
-                    .foregroundStyle(phase?.tint ?? (model.info == nil ? Color.secondary : model.info?.busy == true ? Color.orange : Color.green))
+                Image(systemName:phase == nil ? (model.loading ? "clock" : model.info == nil ? "questionmark.circle" : model.info?.sessionLocked == true ? "lock.fill" : model.info?.busy == true ? "person.fill" : "checkmark.circle.fill") : "rectangle.stack.fill")
+                    .foregroundStyle(phase?.tint ?? (model.info == nil ? Color.secondary : model.info?.connectable == false ? Color.orange : Color.green))
                 Text(phase?.rawValue ?? (model.loading ? "Checking device…" : model.info == nil ? "Status unavailable" :
-                        model.info?.busy == true ? "In use" : "Available"))
+                        model.info?.sessionLocked == true ? "Locked" : model.info?.busy == true ? "In use" : "Available"))
                     .font(.system(size:12,weight:.semibold))
                 if let info = model.info, info.platform != .unknown {
                     Text("·  \(info.platform.title)").font(.callout).foregroundStyle(.secondary)
@@ -345,6 +345,9 @@ struct Home: View {
                 Button { model.refresh();savedStatus.refresh() } label: { Label("Refresh",systemImage:"arrow.clockwise").font(.caption) }
                     .buttonStyle(.plain).foregroundStyle(.secondary).help("Refresh device status and displays")
             }.padding(.top,3)
+            if let info=model.info,info.sessionLocked,phase==nil {
+                Label(info.lockExplanation,systemImage:"lock").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+            }
             }.modifier(DeviceIdentityCard())
 
             VStack(alignment:.leading,spacing:8) {
@@ -412,7 +415,7 @@ struct Home: View {
                     HStack(spacing:8) { Text(phase == nil ? "Connect" : "Show window"); Image(systemName:phase == nil ? "arrow.right" : "rectangle.on.rectangle") }
                         .fontWeight(.semibold).padding(.horizontal,5)
                 }.modifier(AccentButton()).keyboardShortcut(.defaultAction)
-                .disabled(phase == .disconnecting || (phase == nil && model.info?.busy == true))
+                .disabled(phase == .disconnecting || (phase == nil && model.info?.connectable == false))
             }.padding(.vertical,3)
         }
     }

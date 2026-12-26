@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 import Foundation
 import Darwin
+import CoreFoundation
 
 enum StreamSize: String, Codable, CaseIterable {
     case native, p540, p720, p900, p1080, p1440, p2160
@@ -113,11 +114,47 @@ enum RemoteOS:String {
     var ctrlEdits:Bool { self == .linux || self == .windows }
     var metaName:String { self == .macos ? "Command" : self == .windows ? "Win" : "Super" }
 }
+/// Only exact, host-defined terminal messages on the established reliable
+/// input channel can end a session. Never interpret arbitrary host text as UI
+/// or a command; use the local explanation for the known condition.
+enum HostSessionEnd: String {
+    case locked="session-locked", replaced="session-replaced", directionSwitched="direction-switched"
+    var message:String {
+        switch self {
+        case .locked:return "This computer is locked. Unlock it on the host, then reconnect."
+        case .replaced:return "Another viewer replaced this session. Reconnect when the host is available."
+        case .directionSwitched:return "The host changed session direction. Reconnect when it is available."
+        }
+    }
+    static func fromChannel(_ bytes:Data,binary:Bool)->Self? {
+        guard !binary, bytes.count<=18, let token=String(data:bytes,encoding:.utf8) else{return nil}
+        return Self(rawValue:token)
+    }
+    /// Specific, small authenticated POST /api/offer conflict only. Ignore
+    /// remote error text and never interpret the code on a different endpoint.
+    static func offerConflict(path:String,method:String,code:Int,sameURL:Bool,data:Data)->Self? {
+        guard path=="/api/offer",method=="POST",code==409,sameURL,!data.isEmpty,data.count<=16_384,
+              let raw=try? JSONSerialization.jsonObject(with:data) as? [String:Any],
+              raw["code"] as? String==Self.locked.rawValue else{return nil}
+        return .locked
+    }
+}
 struct HostStatus {
     let platform:RemoteOS
     let displays: [RemoteDisplay]
     let codecs: [String]
     let busy: Bool
+    let sessionLocked:Bool
+    let canUnlock:Bool
+    var connectable:Bool {!sessionLocked && !busy}
+    var lockExplanation:String {
+        canUnlock ? "Unlock the computer on the host, then refresh. Remote unlock is not supported in this viewer." : "Unlock the computer on the host, then refresh."
+    }
+    private static func optionalFlag(_ raw:[String:Any],_ key:String)throws->Bool {
+        guard let value=raw[key] else{return false} // TailRemote v2.4 and hosts without lock metadata
+        guard let n=value as? NSNumber,CFGetTypeID(n)==CFBooleanGetTypeID() else{throw ViewerError("Unexpected TailRemote lock status.")}
+        return n.boolValue
+    }
     init(_ raw:[String:Any]) throws {
         guard let items = raw["displays"] as? [[String:Any]],
               let count = raw["connections"] as? Int else { throw ViewerError("Unexpected TailRemote status response.") }
@@ -125,8 +162,11 @@ struct HostStatus {
         displays = items.compactMap(RemoteDisplay.init)
         codecs = raw["codecs"] as? [String] ?? ["H264"]
         busy = count != 0
+        sessionLocked=try Self.optionalFlag(raw,"sessionLocked")
+        canUnlock=try Self.optionalFlag(raw,"canUnlock")
     }
     func select(_ device:Device) throws -> (RemoteDisplay,String) {
+        guard !sessionLocked else { throw ViewerError(HostSessionEnd.locked.message) }
         guard !busy else { throw ViewerError("Device busy. Disconnect the other viewer first.") }
         let chosen = device.display.isEmpty ? (displays.first(where: { $0.primary }) ?? displays.first) :
             displays.first(where: { $0.id == device.display })

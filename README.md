@@ -8,9 +8,9 @@
 
 Connect to your own TailRemote hosts over Tailscale, without opening a browser.
 
-**Latest downloadable version: v0.7.6 · macOS / Apple Silicon (arm64)**
+**Latest downloadable version: v0.7.7 · macOS / Apple Silicon (arm64)**
 
-[**Download DMG for macOS (Apple Silicon)**](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.6/TailRemote-Viewer-0.7.6-macOS-arm64.dmg) · [DMG SHA-256](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.6/TailRemote-Viewer-0.7.6-macOS-arm64.dmg.sha256) · [ZIP alternative](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.6/TailRemote-Viewer-0.7.6-macOS-arm64.zip) · [ZIP SHA-256](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.6/TailRemote-Viewer-0.7.6-macOS-arm64.sha256) · [Releases](https://github.com/kaansey/tailremote-viewer/releases) · [Build from source](#build-from-source)
+[**Download DMG for macOS (Apple Silicon)**](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.7/TailRemote-Viewer-0.7.7-macOS-arm64.dmg) · [DMG SHA-256](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.7/TailRemote-Viewer-0.7.7-macOS-arm64.dmg.sha256) · [ZIP alternative](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.7/TailRemote-Viewer-0.7.7-macOS-arm64.zip) · [ZIP SHA-256](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.7/TailRemote-Viewer-0.7.7-macOS-arm64.sha256) · [Releases](https://github.com/kaansey/tailremote-viewer/releases) · [Build from source](#build-from-source)
 
 </div>
 
@@ -54,7 +54,7 @@ See [CHANGELOG.md](CHANGELOG.md) for release history, benchmark results and test
 
 **Requirements:** an Apple Silicon Mac (macOS 14 or newer), Tailscale on your Mac, and a reachable [TailRemote](https://github.com/LewisOrton/tailremote) host. The viewer was tested against TailRemote v2.4.0; other hosts and versions may vary. Intel Macs are not included in this release.
 
-1. Download the [Apple Silicon DMG](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.6/TailRemote-Viewer-0.7.6-macOS-arm64.dmg) and open the disk image.
+1. Download the [Apple Silicon DMG](https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.7/TailRemote-Viewer-0.7.7-macOS-arm64.dmg) and open the disk image.
 2. Drag **TailRemote Viewer** onto the **Applications** folder shortcut, then eject the disk image. If using the ZIP instead, extract it and copy the app to Applications.
 3. Open the installed app from Applications. See the first-launch guidance above and the DMG’s START HERE instructions. On a first launch, the device library is empty.
 4. Choose **Add device → Find devices** on first launch, or select **Add device** in the sidebar. If a host is not listed, check one known private HTTPS address (for example `https://workstation.example.ts.net:7443`) or add it manually.
@@ -113,7 +113,7 @@ Use the speaker button to request sound from the connected host. Every new conne
 
 ## Build from source
 
-The source for this release, including build scripts, is the [matching source tag](https://github.com/kaansey/tailremote-viewer/tree/v0.7.6).
+The source for this release, including build scripts, is the [matching source tag](https://github.com/kaansey/tailremote-viewer/tree/v0.7.7).
 
 Install Apple's Command Line Tools if needed:
 
@@ -126,7 +126,7 @@ Clone the repo and build the native arm64 app:
 ```sh
 git clone https://github.com/kaansey/tailremote-viewer.git
 cd tailremote-viewer
-git checkout v0.7.6
+git checkout v0.7.7
 bash build.sh
 open "TailRemote Viewer.app"
 ```

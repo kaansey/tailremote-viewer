@@ -18,8 +18,8 @@ From this checkout, supply the already verified release ZIP and its matching pub
 
 ```sh
 bash Packaging/build-dmg.sh \
-  /path/to/TailRemote-Viewer-0.7.6-macOS-arm64.zip \
-  /path/to/TailRemote-Viewer-0.7.6-macOS-arm64.sha256 \
+  /path/to/TailRemote-Viewer-0.7.7-macOS-arm64.zip \
+  /path/to/TailRemote-Viewer-0.7.7-macOS-arm64.sha256 \
   /path/to/output
 ```
 

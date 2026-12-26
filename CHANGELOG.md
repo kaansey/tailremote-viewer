@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.7.7
+
+- TailRemote 2.5 compatibility: discovery follows an explicitly incomplete peer-cache reply on the same verified seed up to twice, with short backoff and the existing search deadline, candidate limits, TLS and private-route checks. Results are deduplicated and individually verified; older hosts remain compatible.
+- Locked host state is shown in Devices and discovery. Connecting to a known locked host is blocked; an offer conflict or terminal message on the current reliable channel safely releases Control and ends the session. A replaced session or changed connection direction also closes safely. No remote unlock, credentials or automatic reconnect.
+- Video settings, native decoding, trusted ICE routes and existing signed-update policy are unchanged. TailRemote 2.5 host scaling and clock improvements require no viewer change. Real throughput and HDR remain unverified.
+
 ## v0.7.6
 
 - **Automatic FPS** selects a 30, 60, 90 or 120 fps target using both the Mac screen and the remote display. It follows the session window when you move it between screens. Existing explicit limits are preserved. Devices with no saved limit use Automatic.

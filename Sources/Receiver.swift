@@ -42,7 +42,12 @@ final class Host: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
         let req=try Self.makeRequest(device,path,method,body)
         let (data, response) = try await client.data(for: req)
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
-        guard (200...299).contains(code) else { throw ViewerError("TailRemote returned HTTP \(code)") }
+        guard (200...299).contains(code) else {
+            if let end=HostSessionEnd.offerConflict(path:path,method:method,code:code,sameURL:response.url==req.url,data:data) {
+                throw ViewerError(end.message)
+            }
+            throw ViewerError("TailRemote returned HTTP \(code)")
+        }
         if data.isEmpty || method == "DELETE" { return [:] }
         guard let json = try JSONSerialization.jsonObject(with: data) as? [String:Any] else {
             throw ViewerError("Invalid host response")
@@ -311,6 +316,18 @@ final class Receiver: NSObject, RTCPeerConnectionDelegate, RTCDataChannelDelegat
         }
     }
 
+    @MainActor func fixtureLifecycleChannels() -> (RTCDataChannel,RTCDataChannel) {
+        precondition(CommandLine.arguments.contains("--fixture"),"Offline lifecycle fixture only")
+        precondition(pc==nil && id==nil && !closed)
+        let cfg=RTCConfiguration();cfg.sdpSemantics = .unifiedPlan;cfg.iceServers=[]
+        pc=Self.factory.peerConnection(with:cfg,constraints:RTCMediaConstraints(mandatoryConstraints:nil,optionalConstraints:nil),delegate:self)!
+        let reliable=RTCDataChannelConfiguration();reliable.isOrdered=true
+        let lossy=RTCDataChannelConfiguration();lossy.isOrdered=false;lossy.maxRetransmits=0
+        input=pc.dataChannel(forLabel:"input",configuration:reliable)!
+        mouse=pc.dataChannel(forLabel:"mouse",configuration:lossy)!
+        return (input!,mouse!)
+    }
+
     func control(_ message: String) -> Bool {
         guard ready, ["video-ready","request-keyframe"].contains(message) else { return false }
         return input?.sendData(RTCDataBuffer(data: Data(message.utf8), isBinary: false)) == true
@@ -433,7 +450,19 @@ final class Receiver: NSObject, RTCPeerConnectionDelegate, RTCDataChannelDelegat
     }
     func dataChannel(_ channel: RTCDataChannel, didReceiveMessageWith buffer: RTCDataBuffer) {
         let b = buffer.data
-        guard buffer.isBinary, b.count >= 2 else { return }
+        if !buffer.isBinary {
+            guard let end=HostSessionEnd.fromChannel(b,binary:false) else{return}
+            DispatchQueue.main.async { [weak self] in
+                // A stale peer or the optional lossy mouse channel must not
+                // terminate an unrelated session. The existing failure path
+                // releases keys/buttons and Control, closes all channels and
+                // never retries or attempts to unlock the host.
+                guard let self,!self.closed,channel === self.input else{return}
+                self.onFailure?(end.message)
+            }
+            return
+        }
+        guard b.count >= 2 else { return }
         if b[0] == 16 {
             DispatchQueue.main.async { [weak self] in self?.onCursor?(b[1] != 0, nil) }
         } else if b[0] == 17, Int(b[1])+2 == b.count {

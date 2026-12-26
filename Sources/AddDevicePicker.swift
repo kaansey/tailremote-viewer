@@ -127,8 +127,8 @@ import SwiftUI
             VStack(alignment:.leading,spacing:3) {
                 Text(item.name).font(.system(size:14,weight:.semibold)).lineLimit(1)
                 HStack(spacing:5) {
-                    Circle().fill(item.viewing ? .orange : .green).frame(width:6,height:6).accessibilityHidden(true)
-                    Text(item.osTitle+" · "+(item.viewing ? "Online · In use" : "Online")).font(.caption).foregroundStyle(.secondary)
+                    Circle().fill(item.viewing || item.sessionLocked ? .orange : .green).frame(width:6,height:6).accessibilityHidden(true)
+                    Text(item.osTitle+" · "+(item.sessionLocked ? "Online · Locked" : item.viewing ? "Online · In use" : "Online")).font(.caption).foregroundStyle(.secondary)
                 }
                 Text(item.endpoint.origin).font(.system(size:10,design:.monospaced)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
             }

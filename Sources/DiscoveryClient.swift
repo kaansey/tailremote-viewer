@@ -32,7 +32,11 @@ final class DiscoveryClient:NSObject,URLSessionTaskDelegate,SavedStatusTransport
         else {completionHandler(.cancelAuthenticationChallenge,nil)}
     }
     func close(){session().invalidateAndCancel()}
-    private func get(_ endpoint:DiscoveryEndpoint,path:String) async throws->Any {
+    private struct Reply {
+        let payload:Any
+        let discoveryIncomplete:Bool
+    }
+    private func get(_ endpoint:DiscoveryEndpoint,path:String) async throws->Reply {
         guard ["/api/device","/api/status","/api/peers"].contains(path),let device=endpoint.device,
               let url=URL(string:endpoint.origin+path) else{throw ViewerError("Invalid discovery request.")}
         try Task.checkCancellation()
@@ -50,13 +54,14 @@ final class DiscoveryClient:NSObject,URLSessionTaskDelegate,SavedStatusTransport
             guard data.count<DiscoveryPolicy.maximumBytes else{throw ViewerError("Discovery response too large.")}
             data.append(byte)
         }
-        return try JSONSerialization.jsonObject(with:data)
+        return Reply(payload:try JSONSerialization.jsonObject(with:data),
+                     discoveryIncomplete:path=="/api/peers" && http.value(forHTTPHeaderField:"X-Discovery-Complete")=="0")
     }
     private func verifiedPayload(_ endpoint:DiscoveryEndpoint) async throws->(DiscoveredDevice,[String:Any]) {
-        let device=try await get(endpoint,path:"/api/device")
+        let device=try await get(endpoint,path:"/api/device").payload
         // Reject unrelated online machines before even asking for /api/status.
         guard let identity=device as? [String:Any],identity["service"] as? String == "tailremote" else{throw ViewerError("The address does not identify a TailRemote host.")}
-        let status=try await get(endpoint,path:"/api/status")
+        let status=try await get(endpoint,path:"/api/status").payload
         guard let item=DiscoveryPolicy.verified(endpoint:endpoint,device:device,status:status),let payload=status as? [String:Any] else{throw ViewerError("The TailRemote identity or platform could not be verified.")}
         return (item,payload)
     }
@@ -67,10 +72,30 @@ final class DiscoveryClient:NSObject,URLSessionTaskDelegate,SavedStatusTransport
         let (device,payload)=try await verifiedPayload(endpoint)
         let status=try HostStatus(payload)
         guard status.platform != .unknown else{throw ViewerError("Unverified host status.")}
-        return status.busy || device.viewing ? .busy : .available
+        return status.sessionLocked ? .locked : status.busy || device.viewing ? .busy : .available
     }
-    func peers(_ verified:DiscoveredDevice) async throws->[DiscoveryCandidate] {
-        let raw=try await get(verified.endpoint,path:"/api/peers")
-        return DiscoveryPolicy.peers(raw,seed:verified.endpoint)
+    func peers(_ verified:DiscoveredDevice,deadline:TimeInterval) async throws->[DiscoveryCandidate] {
+        // TailRemote 2.5 populates the peer cache asynchronously. An exact
+        // incomplete header on a verified seed permits two short follow-ups;
+        // never follow newly listed peers or retry arbitrary errors. Each GET
+        // repeats the same DNS, TLS, URL, payload and size validation. Keep
+        // the search's existing 22-second cancellation/deadline and caps.
+        let backoffs:[UInt64]=[150_000_000,400_000_000]
+        let cutoff=min(deadline,ProcessInfo.processInfo.systemUptime+2.5)
+        var candidates=[DiscoveryCandidate]()
+        for attempt in 0...backoffs.count {
+            try Task.checkCancellation()
+            guard ProcessInfo.processInfo.systemUptime<deadline,attempt==0 || ProcessInfo.processInfo.systemUptime<cutoff else{break}
+            let reply=try await get(verified.endpoint,path:"/api/peers")
+            try Task.checkCancellation()
+            guard ProcessInfo.processInfo.systemUptime<deadline else{break}
+            guard let rows=reply.payload as? [Any],rows.count<=DiscoveryPolicy.maximumPeers else{throw ViewerError("Invalid peer discovery response.")}
+            candidates=DiscoveryPolicy.unique(candidates+DiscoveryPolicy.peers(rows,seed:verified.endpoint))
+            guard reply.discoveryIncomplete,attempt<backoffs.count,candidates.count<DiscoveryPolicy.maximumCandidates else{break}
+            let delay=backoffs[attempt]
+            guard ProcessInfo.processInfo.systemUptime+Double(delay)/1_000_000_000<cutoff else{break}
+            try await Task.sleep(nanoseconds:delay)
+        }
+        return candidates
     }
 }

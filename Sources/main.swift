@@ -323,7 +323,7 @@ import SwiftUI
             testPermissionFallback()
             testPermissionGuide()
             transferFixture()
-            Task { await savedStatusFixture(); await displayControlsFixture(); await transferHTTPFixture(); try! await testMediaOptions(); try! await multiFixture(proofs:false); NSApp.terminate(nil) }
+            Task { await savedStatusFixture(); await upstream250Fixture(); await displayControlsFixture(); await transferHTTPFixture(); try! await testMediaOptions(); try! await multiFixture(proofs:false); NSApp.terminate(nil) }
             return
         }
         if smoke {

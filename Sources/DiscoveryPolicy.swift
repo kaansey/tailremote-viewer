@@ -34,6 +34,7 @@ struct DiscoveredDevice: Identifiable, Hashable, Sendable {
     let platform:String // normalized platform from independently fetched /api/status
     let deviceType:String
     let viewing:Bool
+    var sessionLocked:Bool=false
     var id:String {endpoint.origin}
     var osTitle:String {switch platform{case "macos":return "macOS";case "linux":return "Linux";case "windows":return "Windows";default:return "Computer"}}
     var device:Device {Device(name:name,origin:endpoint.origin)}
@@ -87,6 +88,7 @@ enum DiscoveryPolicy {
               let viewing=bool(identity["viewing"]),let status=status as? [String:Any],
               let platform=(status["platform"] as? String)?.lowercased(),["macos","linux","windows"].contains(platform),
               status["displays"] is [[String:Any]],let count=status["connections"] as? NSNumber,CFGetTypeID(count) != CFBooleanGetTypeID(), count.intValue>=0 else{return nil}
-        return DiscoveredDevice(endpoint:endpoint,name:name,platform:platform,deviceType:type,viewing:viewing)
+        guard let capabilities=try? HostStatus(status) else{return nil}
+        return DiscoveredDevice(endpoint:endpoint,name:name,platform:platform,deviceType:type,viewing:viewing,sessionLocked:capabilities.sessionLocked)
     }
 }

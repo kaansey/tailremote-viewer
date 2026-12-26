@@ -3,11 +3,11 @@ import Foundation
 import SwiftUI
 
 enum SavedReachability:String,Sendable {
-    case unknown="Not checked", checking="Checking…", available="Available", busy="In use", unreachable="Unreachable"
+    case unknown="Not checked", checking="Checking…", available="Available", busy="In use", locked="Locked", unreachable="Unreachable"
     var tint:Color {
         switch self {
         case .available:return .green
-        case .busy:return .orange
+        case .busy,.locked:return .orange
         case .unreachable:return .red
         case .checking,.unknown:return .secondary
         }
@@ -16,6 +16,7 @@ enum SavedReachability:String,Sendable {
         switch self {
         case .available:return "Verified TailRemote host responded."
         case .busy:return "Verified TailRemote host reports a connection in use."
+        case .locked:return "The verified TailRemote host is locked. Unlock it on the host, then refresh."
         case .unreachable:return "Couldn’t verify this TailRemote host. It may be offline, unavailable, or disconnected from Tailscale."
         case .checking:return "Checking the saved host’s private HTTPS status."
         case .unknown:return "No recent verified response."
@@ -147,7 +148,7 @@ protocol SavedStatusTransport:AnyObject,Sendable {
                                 try Task.checkCancellation()
                                 let result=try await client.probeSaved(target.endpoint)
                                 try Task.checkCancellation()
-                                return (target,result == .available || result == .busy ? result : .unreachable)
+                                return (target,result == .available || result == .busy || result == .locked ? result : .unreachable)
                             } catch {return (target,.unreachable)}
                         }
                     }
