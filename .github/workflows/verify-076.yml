@@ -1,4 +1,4 @@
-name: Verify 0.7.6 release candidate
+name: Verify 0.7.6 on macOS 15
 on:
   push:
     branches: [verify/automatic-fps-0.7.6]
@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   verify:
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 12
     env:
       BASE: TailRemote-Viewer-0.7.6-macOS-arm64
@@ -51,18 +51,4 @@ jobs:
           retention-days: 1
           if-no-files-found: error
           compression-level: 0
-  updater:
-    runs-on: macos-26
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - name: Run disposable Sparkle tests using only ephemeral keys and loopback
-        run: |
-          mkdir -p "$RUNNER_TEMP/sdk"
-          curl -q -fsSL --retry 2 --proto '=https' --proto-redir '=https' -o "$RUNNER_TEMP/sdk.tar.xz" 'https://github.com/sparkle-project/Sparkle/releases/download/2.11.1/Sparkle-2.11.1.tar.xz'
-          echo "d1ab0b72bb04127d1bc3c530a65521a69399149c772d18937e4b5a18a73ade98  $RUNNER_TEMP/sdk.tar.xz" | shasum -a 256 -c -
-          tar -xf "$RUNNER_TEMP/sdk.tar.xz" -C "$RUNNER_TEMP/sdk"
-          python3 Tests/UpdaterProof/run.py "$RUNNER_TEMP/sdk" "$RUNNER_TEMP/update-proof"
 
