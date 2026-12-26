@@ -308,6 +308,14 @@ struct Home: View {
         return chosen?.fpsCap ?? 60
     }
 
+    private func streamHint(_ device:Device) -> String {
+        if model.phase(device) != nil { return "Change mode inside the session. Reconnect for other settings." }
+        if device.mode == .dataSaver { return "Data Saver limits video to 30 fps and 3 Mbps. Maxxing restores your frame rate." }
+        if device.frameRate == .automatic { return "Automatic matches the Mac and remote displays, up to 120 fps." }
+        if device.frameRate.rawValue > hostCap(device) { return "This display supports up to \(hostCap(device)) fps." }
+        return "Stream limits don’t change the remote desktop’s resolution."
+    }
+
     func settings(_ device:Device) -> some View {
         let phase = model.phase(device)
         return VStack(alignment:.leading,spacing:19) {
@@ -365,8 +373,10 @@ struct Home: View {
                     }
                     separator
                     SelectionRow(icon:"gauge.with.dots.needle.67percent",label:"Frame rate") {
-                        Picker("Frame rate",selection:Binding(get:{device.fps},set:{ value in model.update { $0.fpsLimit = value } })) {
-                            ForEach([30,60,90,120],id:\.self) { rate in Text("Up to \(rate) fps").tag(rate).disabled(rate > hostCap(device)) }
+                        Picker("Frame rate",selection:Binding(get:{device.frameRate},set:{ value in model.update { $0.frameRate = value } })) {
+                            ForEach(FrameRate.allCases,id:\.self) { rate in
+                                Text(rate.title).tag(rate).disabled(rate.rawValue > hostCap(device))
+                            }
                         }
                     }
                     separator
@@ -376,8 +386,7 @@ struct Home: View {
                         }
                     }
                 }.padding(.vertical,4).modifier(WorkspaceSurface(radius:15)).disabled(phase != nil)
-                Text(phase != nil ? "Change mode inside the session; reconnect for other settings." : device.fps > hostCap(device) ? "This display supports up to \(hostCap(device)) fps." :
-                     "Stream limits don’t change the remote desktop’s resolution.")
+                Text(streamHint(device))
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             }
             if let error = model.sessionError(device), phase == nil {

@@ -14,6 +14,37 @@ extension Dashboard {
 }
 
 extension App {
+    var viewerHz:Int { win.screen?.maximumFramesPerSecond ?? 60 }
+
+    // Sample on the existing session timer so dragging a window across a
+    // screen boundary does not flood the host. No request on steady ticks.
+    func refreshAutomaticFPS(_ r:Receiver) {
+        guard !smoke, readySent, r.device.frameRate == .automatic, r.streamMode == .maxxing,
+              let current=r.streamTarget, let hz=win.screen?.maximumFramesPerSecond, hz>0,
+              !win.isMiniaturized, modeTask == nil, audioTask == nil, !displayOperationRestricted,
+              displayPanel?.pop.isShown != true, r.ready else { return }
+        guard let next=current.automaticChange(for:r.device,viewerHz:hz) else {
+            if failedAutomaticFPS != nil { failedAutomaticFPS=nil; updateMediaControls() }
+            return
+        }
+        guard failedAutomaticFPS != next else { return }
+        modeTask=Task { [weak self,weak r] in
+            guard let self,let r,self.peer === r else { return }
+            do {
+                try await r.updateStreamMode(current.mode,viewerHz:hz)
+                guard self.peer === r else { return }
+                self.failedAutomaticFPS=nil
+            } catch {
+                guard self.peer === r else { return }
+                // A failed POST may have reached the host. Don't loop on it.
+                self.failedAutomaticFPS=next
+            }
+            self.modeTask=nil
+            self.updateMediaControls()
+        }
+        updateMediaControls()
+    }
+
     var displayOperationRestricted:Bool { displayPanel?.busy == true || displayPanel?.uncertainDisplay == true }
     func configureMediaControls() {
         soundButton.imagePosition = .imageOnly
@@ -74,7 +105,9 @@ extension App {
         modeButton.title=modeTask == nil ? mode.title : "Applying…"
         modeButton.setAccessibilityValue(mode.title)
         modeButton.emphasized=mode == .dataSaver
-        modeButton.toolTip=mode == .dataSaver ? "Data Saver · up to 30 fps, 3 Mbps cap" : "Maxxing · saved frame-rate ceiling, automatic bitrate"
+        let rate=peer?.device.frameRate == .automatic ? "Automatic FPS" : "saved frame-rate ceiling"
+        modeButton.toolTip=mode == .dataSaver ? "Data Saver · up to 30 fps, 3 Mbps cap" : "Maxxing · \(rate), automatic bitrate"
+        if failedAutomaticFPS != nil { modeButton.toolTip=(modeButton.toolTip ?? "")+" · Could not confirm the new frame rate. Reconnect to retry." }
         if let modeError { modeButton.toolTip=(modeButton.toolTip ?? "Stream mode")+" · "+modeError }
         modeButton.isEnabled=ready && modeTask == nil && !displayOperationRestricted
     }
@@ -120,8 +153,9 @@ extension App {
         modeTask=Task { [weak self,weak r] in
             guard let self,let r else { return }
             do {
-                try await r.updateStreamMode(mode)
+                try await r.updateStreamMode(mode,viewerHz:self.viewerHz)
                 guard self.peer === r else { return }
+                self.failedAutomaticFPS=nil
                 // Root Library owns persistence; the child session's copy is
                 // read-only except this acknowledged update.
                 try self.coordinator.dashboard.persistMode(deviceID:r.device.id,mode:mode)

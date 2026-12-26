@@ -7,11 +7,14 @@ enum DisplayChoice: Equatable {
 }
 
 struct DisplayRow {
+    let display: RemoteDisplay
     let id:String, name:String, width:Int, height:Int, pixelWidth:Int, isVirtual:Bool, modes:[[Int]]
     init?(_ raw:[String:Any]) {
         guard let id = raw["id"] as? String, !id.isEmpty, id.utf8.count <= 256,
               id != ".", id != "..", id.rangeOfCharacter(from:.controlCharacters) == nil,
               !id.contains("/"), !id.contains("%"), !id.contains("?"), !id.contains("#") else { return nil }
+        guard let display = RemoteDisplay(raw) else { return nil }
+        self.display = display
         self.id = id
         name = String((raw["name"] as? String ?? id).prefix(100))
         width = raw["width"] as? Int ?? 0; height = raw["height"] as? Int ?? 0
@@ -74,7 +77,8 @@ struct DisplayInventory {
 @MainActor final class SessionDisplayPanel: NSObject, NSPopoverDelegate {
     typealias API = (String,String,[String:Any]?) async throws -> [String:Any]
     let sid:String
-    let api:API, valid:()->Bool, selected:(String)->Void
+    let api:API, valid:()->Bool
+    let target:(RemoteDisplay) throws -> StreamTarget, selected:(StreamTarget)->Void
     let hostName:String
     private var review:(DisplayChoice,String,String)?
     private(set) var reviewApply:NSButton?, reviewCancel:NSButton?
@@ -86,8 +90,9 @@ struct DisplayInventory {
     private(set) var busy = false { didSet { stateChanged?() } }
     var task:Task<Void,Never>?
     private(set) var actions:[NSButton:DisplayChoice] = [:]
-    init(sid:String,current:String,hostName:String,api:@escaping API,valid:@escaping ()->Bool,selected:@escaping (String)->Void) {
-        self.sid=sid; self.current=current; self.api=api; self.valid=valid; self.selected=selected; self.hostName=hostName
+    init(sid:String,current:String,hostName:String,api:@escaping API,valid:@escaping ()->Bool,
+         target:@escaping (RemoteDisplay) throws -> StreamTarget,selected:@escaping (StreamTarget)->Void) {
+        self.sid=sid; self.current=current; self.api=api; self.valid=valid; self.target=target; self.selected=selected; self.hostName=hostName
         super.init()
         let vc=NSViewController(), scroll=NSScrollView()
         stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 7
@@ -219,9 +224,11 @@ struct DisplayInventory {
                 let result:[String:Any]
                 switch action {
                 case .select(let id):
+                    guard let display=h.row(id)?.display else { throw ViewerError("Display unavailable.") }
+                    let request=try target(display)
                     attemptedSwitch=true
-                    result=try await api("/api/sessions/"+sid+"/display","POST",["displayId":id])
-                    try check(); current=id; uncertainDisplay=false;attemptedSwitch=false;selected(id)
+                    result=try await api("/api/sessions/"+sid+"/display","POST",request.displayRequest)
+                    try check(); current=id; uncertainDisplay=false;attemptedSwitch=false;selected(request)
                 case .scale(let id,let s):
                     let d=h.row(id)!
                     result=try await api("/api/displays/"+d.pathID+"/mode","POST",["width":d.width,"height":d.height,"hiDPI":s==2])
@@ -260,8 +267,13 @@ extension App {
         displayPanel=SessionDisplayPanel(sid:sid,current:r.currentDisplayID,hostName:r.device.name,api:{ [weak r] route,method,body in
             guard let r,live() else { throw CancellationError() }
             return try await Host.shared.request(r.device,route,method,body)
-        },valid:live,selected:{ [weak r] id in
-            guard let r,live() else { return }; r.currentDisplayID=id; _=r.control("request-keyframe")
+        },valid:live,target:{ [weak self,weak r] display in
+            guard let self,let r,live() else { throw CancellationError() }
+            return r.device.target(display,viewerHz:self.viewerHz,mode:r.streamMode)
+        },selected:{ [weak self,weak r] target in
+            guard let self,let r,live() else { return }
+            r.didSwitchDisplay(target)
+            self.failedAutomaticFPS=nil
         })
         displayPanel?.stateChanged = { [weak self] in self?.updateMediaControls() }
         displaysButton.isEnabled=true

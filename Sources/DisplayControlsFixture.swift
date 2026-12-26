@@ -7,16 +7,21 @@ extension App {
     func displayControlsFixture() async {
         typealias J=[String:Any]
         let main:J=["id":"24","name":"Built-in Retina Display","width":1800,"height":1169,
-                    "pixelWidth":3600,"modes":[[1800,1169,2],[1800,1169,1]]]
-        let other:J=["id":"31","name":"Second screen","width":1920,"height":1080,"pixelWidth":1920]
+                    "pixelWidth":3600,"refreshRate":60,"modes":[[1800,1169,2],[1800,1169,1]]]
+        var other:J=["id":"31","name":"Second screen","width":1920,"height":1080,"pixelWidth":1920]
         let virtual:J=["id":"89","name":"TailRemote virtual","isVirtual":true,"width":1920,"height":1080,"pixelWidth":1920]
         var status:J=["platform":"macos","update":["current":"2.4.0"],"displays":[main,other]]
-        var mutations:[(String,String,J)]=[], selected="", allowed=true, live=true, failSwitch=false, expireOnRead=false
+        var mutations:[(String,String,J)]=[], allowed=true, live=true, failSwitch=false, expireOnRead=false
+        let receiver=Receiver(sink:Mailbox(),device:Device())
+        var hz=120, mode=StreamMode.maxxing
+        receiver.didSwitchDisplay(receiver.device.target(RemoteDisplay(main)!,viewerHz:hz))
         let p=SessionDisplayPanel(sid:"sid-test",current:"24",hostName:"Fixture host",api:{ path,method,body in
             if method == "GET" { precondition(path=="/api/status"); if expireOnRead { live=false }; return status }
             mutations.append((path,method,body ?? [:]))
             if path=="/api/sessions/sid-test/display" {
                 if failSwitch { throw ViewerError("Switch rejected") }
+                // Simulate moving between screens before the response.
+                hz=60
                 return [:]
             }
             if path=="/api/displays/24/mode" {
@@ -26,7 +31,8 @@ extension App {
             if path=="/api/displays" { status["displays"]=[main,other,virtual];return virtual }
             if path=="/api/displays/89" && method=="DELETE" { status["displays"]=[main,other];return [:] }
             preconditionFailure("Unknown display operation")
-        },valid:{live},selected:{selected=$0})
+        },valid:{live},target:{receiver.device.target($0,viewerHz:hz,mode:mode)},
+          selected:{receiver.didSwitchDisplay($0)})
         displayPanel=p; displaysButton.isEnabled=true
         defer { p.invalidate(); displayPanel=nil;displaysButton.isEnabled=false;showWelcome(true) }
         // An NSPopover cannot be shown against an unordered window. Order a transparent
@@ -55,9 +61,21 @@ extension App {
         allowed=false; await tap(.scale("24",1)); precondition(mutations.isEmpty)
         allowed=true; await tap(.scale("24",1))
         precondition(mutations.last?.0=="/api/displays/24/mode" && mutations.last?.2["width"] as? Int==1800 && mutations.last?.2["height"] as? Int==1169 && mutations.last?.2["hiDPI"] as? Bool==false)
-        failSwitch=true; await tap(.select("31")); precondition(selected.isEmpty && p.uncertainDisplay)
+        other["refreshRate"]=120
+        status["displays"]=[main,other]
+        failSwitch=true; await tap(.select("31"))
+        precondition(receiver.currentDisplayID=="24" && receiver.targetFPS==60 && p.uncertainDisplay)
         failSwitch=false;await tap(.select("31"))
-        precondition(!p.uncertainDisplay && selected=="31" && mutations.last?.0=="/api/sessions/sid-test/display" && mutations.last?.2["displayId"] as? String=="31" && mutations.last?.2.count==1)
+        precondition(!p.uncertainDisplay && receiver.currentDisplayID=="31" && mutations.last?.0=="/api/sessions/sid-test/display" && mutations.last?.2["displayId"] as? String=="31" && mutations.last?.2.count==2)
+        precondition(mutations.last?.2["fps"] as? Int==120 && receiver.targetFPS==120 && hz==60)
+        hz=120
+        await tap(.select("24"))
+        precondition(mutations.last?.2["fps"] as? Int==60 && receiver.targetFPS==60)
+        mode = .dataSaver
+        await tap(.select("31"))
+        precondition(mutations.last?.2["fps"] as? Int==30 && receiver.targetFPS==30 && receiver.streamMode == .dataSaver)
+        mode = .maxxing
+        print("PASS display FPS: refreshed target, rejected change, in-flight screen move, 60 to 120 and back, Data Saver")
         allowed=false;let n=mutations.count;await tap(.add);precondition(mutations.count==n)
         allowed=true;await tap(.add)
         precondition(mutations.last?.0=="/api/displays" && mutations.last?.2["width"] as? Int==1920 && button(.remove("89"))?.isEnabled==true)

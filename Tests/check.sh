@@ -14,6 +14,7 @@ run() {
 run fixture
 grep -q 'Update policy:' "$scratch/fixture"
 grep -q 'PASS native Displays toolbar/popover' "$scratch/fixture"
+grep -q 'PASS display FPS:' "$scratch/fixture"
 grep -q 'PASS saved-device sidebar:' "$scratch/fixture"
 grep -q 'PASS actual saved-host metadata transport:' "$scratch/fixture"
 grep -q 'PASS native discovery picker state' "$scratch/fixture"
@@ -36,6 +37,8 @@ run restore --restore-test "$profile"
 grep -q 'PASS restored' "$scratch/restore"
 swiftc -swift-version 5 -D CANDIDATE Sources/Input.swift Tests/InputBackpressure.swift -o "$scratch/input-backpressure"
 "$scratch/input-backpressure"
+swiftc -swift-version 5 Sources/Devices.swift Sources/MediaOptions.swift Tests/FrameRateFixture.swift -o "$scratch/frame-rate"
+"$scratch/frame-rate"
 bash Tests/check-discovery.sh
 bash Tests/check-ice.sh
 echo "PASS isolated offline regression suites (no remote connects)"

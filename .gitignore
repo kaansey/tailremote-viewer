@@ -20,6 +20,7 @@ upstream/
 devices.json
 Tests/*
 !Tests/check.sh
+!Tests/FrameRateFixture.swift
 !Tests/preferences.sh
 
 !Tests/UpdaterProof/
