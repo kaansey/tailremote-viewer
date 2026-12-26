@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.7.8
+
+- Native menu bar for saved devices, shared availability badges, explicit quick connection or existing session focus, refresh, main window, updates and Quit. The optional keep-running preference defaults off; closing the hub does not connect to any remote host. The menu and Devices hub share one bounded, validated status monitor; an explicit refresh may finish one round after menu dismissal but idle hidden polling stops. Closing a remote window still disconnects it; switching into the menu releases held Control. A failed menu connection returns to the affected device instead of disappearing into a hidden hub. Native menu actions, close/reopen, stale/locked/busy target gating, update/quit and persistence were tested offline. No live throughput or new host setup was tested.
+
 ## v0.7.7
 
 - TailRemote 2.5 compatibility: discovery follows an explicitly incomplete peer-cache reply on the same verified seed up to twice, with short backoff and the existing search deadline, candidate limits, TLS and private-route checks. Results are deduplicated and individually verified; older hosts remain compatible.

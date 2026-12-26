@@ -2,7 +2,9 @@
 import SwiftUI
 
 @MainActor final class Dashboard: ObservableObject {
-    let savedStatus=SavedDeviceStatusMonitor()
+    let savedStatus:SavedDeviceStatusMonitor
+    init(savedStatus:SavedDeviceStatusMonitor?=nil){self.savedStatus=savedStatus ?? SavedDeviceStatusMonitor()}
+    private var pausedAdd=false
     @Published var library = Library() {didSet {syncSavedStatus()}}
     @Published var startSessionsWithControl = false
     @Published var openSessions:[String:SessionPhase] = [:] {didSet {syncSavedStatus()}}
@@ -64,10 +66,10 @@ import SwiftUI
         if let file { try updated.write(to:file) }
         library = updated
     }
-    func select(_ id:UUID) {
+    func select(_ id:UUID,probe:Bool=true) {
         var next = library
         next.selected = id
-        do { try commit(next); editing = nil; refresh() }
+        do { try commit(next); editing = nil; if probe {refresh()} else {cancelLookup();info=nil;error=""} }
         catch { self.error = error.localizedDescription }
     }
     func update(_ change:(inout Device)->Void) {
@@ -101,6 +103,17 @@ import SwiftUI
             if current == nil { beginAdd(search:false) }
             refresh()
         } catch { self.error = error.localizedDescription }
+    }
+    func suspendHiddenHub() {
+        cancelLookup()
+        // Remove the discovery view so its onDisappear cancels Bonjour and
+        // peer requests. Preserve manual editors and do not rescan on reopen.
+        if addingDevice {pausedAdd=true;addingDevice=false}
+    }
+    func resumeHiddenHub(probe:Bool) {
+        if pausedAdd {pausedAdd=false;beginAdd(search:false)}
+        else if current == nil && !isEditing && !addingDevice {beginAdd(search:false)}
+        else if probe && !isEditing && !addingDevice {refresh()}
     }
     func cancelLookup() {
         lookup?.cancel()

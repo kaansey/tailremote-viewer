@@ -319,13 +319,16 @@ extension App {
             menu.performActionForItem(at:menu.indexOfItem(withTitle:"Alt+Tab"))
             preferences.set(true,forKey:"captureTabs")
             setStartControl(true)
+            setKeepInMenuBar(true)
+            precondition(settingsMenu().item(withTitle:Self.keepInMenuBarTitle)?.state == .on)
             precondition(settingsMenu().item(withTitle:Self.initialControlMenuTitle)?.state == .on)
             print("PASS saved settings including initial Control opt-in in isolated test profile")
         } else {
             precondition(!details && editingKeys && captureTabs && tabMode(deviceKey) == "alt")
             precondition(settingsMenu().item(withTitle:"Alt+Tab")?.state == .on)
             precondition(startsWithControl && settingsMenu().item(withTitle:Self.initialControlMenuTitle)?.state == .on)
-            print("PASS restored stats, editing, capture, device preference and initial Control opt-in on relaunch")
+            precondition(keepInMenuBar && settingsMenu().item(withTitle:Self.keepInMenuBarTitle)?.state == .on)
+            print("PASS restored stats, editing, capture, device preference, menu-bar keep-running and initial Control opt-in on relaunch")
             preferences.removePersistentDomain(forName:testSuite)
         }
         let parent = win.contentView!

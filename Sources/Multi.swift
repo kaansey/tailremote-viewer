@@ -45,7 +45,7 @@ extension App {
         return child
     }
 
-    func openDevice(_ device:Device) {
+    func openDevice(_ device:Device,fromStatusMenu:Bool=false) {
         guard let host = sessionHost(device) else { return }
         if let old = children[host] {
             if dashboard.openSessions[host] != .disconnecting { old.win.makeKeyAndOrderFront(nil) }
@@ -53,6 +53,7 @@ extension App {
         }
         if let updates=coordinator.softwareUpdates,updates.blocksConnection {updates.connectionBlocked();return}
         guard let child = reserve(device) else { return }
+        child.startedFromStatusMenu=fromStatusMenu
         child.configureWindow()
         child.win.setFrameOrigin(NSPoint(x:win.frame.origin.x+CGFloat(children.count*22),
                                         y:win.frame.origin.y-CGFloat(children.count*22)))
@@ -62,12 +63,17 @@ extension App {
     @objc func showDevices() {
         let root = coordinator
         root.releaseOthers(except:nil)
+        guard !root.terminating else{return}
+        let hidden = !root.win.isVisible
+        if hidden {root.dashboard.resumeHiddenHub(probe:root.multiEnabled)}
         root.win.makeKeyAndOrderFront(nil)
+        if root.multiEnabled {NSApp.activate(ignoringOtherApps:true)}
+        root.updateSavedStatusVisibility()
     }
     @objc func showCurrentSettings() {
         let target = children.values.first(where: { $0.win.isKeyWindow || NSApp.keyWindow?.sheetParent === $0.win }) ?? self
         guard target.win.attachedSheet == nil else { return }
-        if !target.win.isVisible { target.win.makeKeyAndOrderFront(nil) }
+        if !target.win.isVisible { if target === self {showDevices()} else {target.win.makeKeyAndOrderFront(nil)} }
         target.openSettings()
     }
     func releaseOthers(except owner:App?) {
@@ -98,7 +104,12 @@ extension App {
             hub.dashboard.refresh()
         }
         if hub.multiEnabled && !hub.terminating && !hub.win.isVisible && hub.children.isEmpty {
-            hub.win.makeKeyAndOrderFront(nil)
+            // A failed deliberate menu connection must not vanish silently
+            // into a hidden hub. Surface its existing per-device error. A
+            // normal explicit Disconnect keeps the opted-in menu-only state.
+            let failed=startedFromStatusMenu && message != "Disconnected" && message != "Closing"
+            if failed,let device=dashboard.current {hub.dashboard.select(device.id,probe:false)}
+            if failed || !hub.canRemainInMenuBar {hub.showDevices()}
         }
     }
 

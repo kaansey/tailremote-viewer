@@ -142,6 +142,9 @@ extension App {
         menu.addItem(.separator())
         menu.addItem(withTitle:"Release control     ⌃⌥Esc",action:nil,keyEquivalent:"").isEnabled = false
         menu.addItem(.separator())
+        menu.addItem(.sectionHeader(title:"Application"))
+        toggle(Self.keepInMenuBarTitle,keepInMenuBar,#selector(toggleKeepInMenuBar))
+        menu.addItem(.separator())
         menu.addItem(.sectionHeader(title:"Software Update"))
         menu.addItem(withTitle:"Check for Updates…",action:#selector(checkSoftwareUpdates),keyEquivalent:"").target=self
         menu.addItem(withTitle:"Software Update Settings…",action:#selector(showSoftwareUpdateSettings),keyEquivalent:"").target=self

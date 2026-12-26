@@ -37,7 +37,7 @@ protocol SavedStatusTransport:AnyObject,Sendable {
     func close()
 }
 
-/// Hub-only metadata poll. One bounded round at a time; no Bonjour browser,
+/// Shared visible-hub/status-menu metadata poll. One bounded round at a time; no Bonjour browser,
 /// /api/peers, session creation, input, credentials or background wake. A
 /// normalized saved endpoint is the only permitted target. Active session
 /// origins are excluded and their locally known phase is rendered instead.

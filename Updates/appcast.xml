@@ -5,16 +5,16 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <title>TailRemote Viewer for macOS</title>
     <sparkle:bundleIdentifier>local.tailremote.NativeViewer</sparkle:bundleIdentifier>
     <item>
-      <title>TailRemote Viewer 0.7.7</title>
+      <title>TailRemote Viewer 0.7.8</title>
       <description sparkle:format="plain-text">Verified Apple Silicon release. See the matching release changelog for details.</description>
-      <sparkle:version>18</sparkle:version>
-      <sparkle:shortVersionString>0.7.7</sparkle:shortVersionString>
+      <sparkle:version>19</sparkle:version>
+      <sparkle:shortVersionString>0.7.8</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
       <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-      <enclosure url="https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.7/TailRemote-Viewer-0.7.7-macOS-arm64.zip" sparkle:edSignature="PAmlR/QTF4Lp5wdAcG4BW8aZ1CR0wwekUI0LEHLAbe0ItJICKPq85rDCjXTPwlc7Unf17m229qSn+JrIfDfjCg==" length="16312384" type="application/octet-stream" sparkle:installationType="application"></enclosure>
+      <enclosure url="https://github.com/kaansey/tailremote-viewer/releases/download/v0.7.8/TailRemote-Viewer-0.7.8-macOS-arm64.zip" sparkle:edSignature="Db2hbvbQjNwDOC88tK5oI3RYym6nBpLHFsFSBmkp/SEmVo0SRQexOEIy8I2IZRPQjFDVSKRKUkaGmLHc8S88Cw==" length="16367149" type="application/octet-stream" sparkle:installationType="application"></enclosure>
     </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: OqBEsc4ju4txEL+zuJvCDAyk3yUS0rY1ZLxCfSCoay285B13yC3L/2Fs4XT/iD6DdhXED+Cgtn8gsbtbFDw5CQ==
+edSignature: SGePI1uZTHCocM+AQ3Jk6/pAiEB5SzAktjOCpLHc9HmGtdafKj/LviZDVLyrAPsNgXuKg8h05LRbh+E1cdDWBA==
 length: 1357
 -->
