@@ -3,12 +3,23 @@ import Foundation
 
 /// Read-only, bounded GET requests. Reuse the production Tailnet DNS guard;
 /// keep Apple's normal TLS trust and do not follow redirects or carry cookies.
-final class DiscoveryClient:NSObject,URLSessionTaskDelegate,@unchecked Sendable {
+final class DiscoveryClient:NSObject,URLSessionTaskDelegate,SavedStatusTransport,@unchecked Sendable {
+    private let resolver:@Sendable(Device) async throws -> Set<String>
+    private let fixtureProtocols:[AnyClass]?
+    override init() {
+        resolver={try await Tailnet.resolve($0)};fixtureProtocols=nil
+        super.init()
+    }
+    init(fixtureResolver:@escaping @Sendable(Device) async throws -> Set<String>,protocols:[AnyClass]) {
+        precondition(CommandLine.arguments.contains("--fixture"),"Offline discovery transport fixture only")
+        resolver=fixtureResolver;fixtureProtocols=protocols;super.init()
+    }
     private lazy var client:URLSession = {
         let configuration=URLSessionConfiguration.ephemeral
         configuration.urlCache=nil;configuration.urlCredentialStorage=nil;configuration.httpCookieStorage=nil
         configuration.httpShouldSetCookies=false;configuration.timeoutIntervalForRequest=4
         configuration.timeoutIntervalForResource=6;configuration.waitsForConnectivity=false
+        if let fixtureProtocols {configuration.protocolClasses=fixtureProtocols}
         return URLSession(configuration:configuration,delegate:self,delegateQueue:nil)
     }()
     private let lock=NSLock()
@@ -25,7 +36,8 @@ final class DiscoveryClient:NSObject,URLSessionTaskDelegate,@unchecked Sendable 
         guard ["/api/device","/api/status","/api/peers"].contains(path),let device=endpoint.device,
               let url=URL(string:endpoint.origin+path) else{throw ViewerError("Invalid discovery request.")}
         try Task.checkCancellation()
-        _ = try await Tailnet.resolve(device) // every DNS answer must be a Tailscale IP
+        let routes=try await resolver(device) // every DNS answer must be a Tailscale IP
+        guard !routes.isEmpty,routes.allSatisfy(Tailnet.allowed) else{throw ViewerError("Device resolved outside Tailscale.")}
         try Task.checkCancellation()
         var req=URLRequest(url:url);req.httpMethod="GET";req.cachePolicy = .reloadIgnoringLocalCacheData
         req.setValue(endpoint.origin,forHTTPHeaderField:"Origin");req.setValue("application/json",forHTTPHeaderField:"Accept")
@@ -40,13 +52,22 @@ final class DiscoveryClient:NSObject,URLSessionTaskDelegate,@unchecked Sendable 
         }
         return try JSONSerialization.jsonObject(with:data)
     }
-    func verify(_ endpoint:DiscoveryEndpoint) async throws->DiscoveredDevice {
+    private func verifiedPayload(_ endpoint:DiscoveryEndpoint) async throws->(DiscoveredDevice,[String:Any]) {
         let device=try await get(endpoint,path:"/api/device")
         // Reject unrelated online machines before even asking for /api/status.
         guard let identity=device as? [String:Any],identity["service"] as? String == "tailremote" else{throw ViewerError("The address does not identify a TailRemote host.")}
         let status=try await get(endpoint,path:"/api/status")
-        guard let item=DiscoveryPolicy.verified(endpoint:endpoint,device:device,status:status) else{throw ViewerError("The TailRemote identity or platform could not be verified.")}
-        return item
+        guard let item=DiscoveryPolicy.verified(endpoint:endpoint,device:device,status:status),let payload=status as? [String:Any] else{throw ViewerError("The TailRemote identity or platform could not be verified.")}
+        return (item,payload)
+    }
+    func verify(_ endpoint:DiscoveryEndpoint) async throws->DiscoveredDevice {
+        try await verifiedPayload(endpoint).0
+    }
+    func probeSaved(_ endpoint:DiscoveryEndpoint) async throws->SavedReachability {
+        let (device,payload)=try await verifiedPayload(endpoint)
+        let status=try HostStatus(payload)
+        guard status.platform != .unknown else{throw ViewerError("Unverified host status.")}
+        return status.busy || device.viewing ? .busy : .available
     }
     func peers(_ verified:DiscoveredDevice) async throws->[DiscoveryCandidate] {
         let raw=try await get(verified.endpoint,path:"/api/peers")

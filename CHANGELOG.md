@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.7.5
+
+- **Saved Devices status:** compact color-and-text badges for Available, In use, Checking, Unreachable and Not checked, plus locally known session phases. The sidebar refreshes saved private HTTPS hosts while the Devices hub is foreground, focused and visible, with a manual refresh button. At most six saved endpoints per round, three concurrent and an 18-second deadline; rounds repeat roughly 30 seconds after completing and rotate through longer device lists. Active viewer sessions are excluded. Stale, canceled and edited-address results cannot supersede newer rows. A failed verification means Unreachable, not proof the computer is off.
+- Read-only metadata uses the existing strict service identity, Tailscale DNS and standard TLS checks. No discovery scans, peer traversal, credentials, redirects or session/control requests are added to polling.
+- Current app version is shown from the installed bundle in the Devices footer. Native dark/light/compact layouts, status state transitions, cancellation, timeout, bounded rotation, wrong service/redirect/public-DNS rejection, updater settings and full regression suite tested offline. No live host was contacted during these tests.
+
 ## v0.7.4
 
 - Native Sparkle software update menu and settings panel. Separate opt-in automatic checks and verified update installation on normal quit; both default off. No automatic restart, no update check during remote sessions/transfers, and no new connection while an interactive update flow is in progress. Restart is explicit.

@@ -2,9 +2,13 @@
 import SwiftUI
 
 @MainActor final class Dashboard: ObservableObject {
-    @Published var library = Library()
+    let savedStatus=SavedDeviceStatusMonitor()
+    @Published var library = Library() {didSet {syncSavedStatus()}}
     @Published var startSessionsWithControl = false
-    @Published var openSessions:[String:SessionPhase] = [:]
+    @Published var openSessions:[String:SessionPhase] = [:] {didSet {syncSavedStatus()}}
+    private func syncSavedStatus() {
+        savedStatus.configure(saved:library.devices,excluding:Set(openSessions.keys))
+    }
     @Published var sessionErrors:[String:String] = [:]
     var disconnect: ((Device)->Void)?
     func phase(_ device:Device) -> SessionPhase? { sessionHost(device).flatMap { openSessions[$0] } }
@@ -178,7 +182,13 @@ struct DeviceEditor: View {
 
 struct Home: View {
     @ObservedObject var model: Dashboard
+    @ObservedObject private var savedStatus:SavedDeviceStatusMonitor
     @Environment(\.colorScheme) var scheme
+    init(model:Dashboard) {_model=ObservedObject(wrappedValue:model);_savedStatus=ObservedObject(wrappedValue:model.savedStatus)}
+    static func bundleVersion(_ bundle:Bundle = .main)->String? {
+        guard let value=bundle.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String,!value.isEmpty else{return nil}
+        return value
+    }
     var body: some View {
         GeometryReader { geo in
             let tight = geo.size.width < 820
@@ -207,7 +217,12 @@ struct Home: View {
                     HStack(spacing:6) {
                         Image(systemName:"lock.shield").font(.system(size:12))
                         Text("Tailscale connections only").font(.caption)
-                        Spacer()
+                        Spacer(minLength:12)
+                        if let version=Self.bundleVersion() {
+                            Text("v"+version).font(.system(.caption,design:.monospaced))
+                                .lineLimit(1).fixedSize()
+                                .accessibilityLabel("Version "+version)
+                        }
                     }.foregroundStyle(.secondary).padding(.leading,tight ? 22 : 30)
                         .padding(.trailing,65).frame(height:48)
                 }
@@ -221,12 +236,17 @@ struct Home: View {
                 RelayMark(size:34)
                 Text("TailRemote").font(.system(size:18,weight:.semibold)).tracking(-0.45)
             }.padding(.horizontal,16).padding(.top,22).padding(.bottom,30)
-            HStack {
-                TinyHeading(text:"SAVED DEVICES")
-                Spacer()
+            HStack(spacing:4) {
+                TinyHeading(text:"SAVED DEVICES").lineLimit(1).minimumScaleFactor(0.82)
+                Spacer(minLength:0)
                 Text("\(model.library.devices.count)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                     .padding(.horizontal,6).background(.primary.opacity(0.06),in:Capsule())
-            }.padding(.horizontal,17)
+                Button {savedStatus.refresh()} label: {
+                    Image(systemName:"arrow.clockwise").font(.system(size:12,weight:.semibold)).frame(width:22,height:22)
+                }.buttonStyle(.plain).foregroundStyle(.secondary)
+                    .disabled(savedStatus.checking || !savedStatus.visible || !savedStatus.hasTargets)
+                    .help("Refresh saved computer statuses").accessibilityLabel("Refresh saved computer statuses")
+            }.padding(.horizontal,14)
             ScrollView {
                 VStack(spacing:6) {
                     if model.library.devices.isEmpty {
@@ -235,6 +255,9 @@ struct Home: View {
                     }
                     ForEach(model.library.devices) { device in
                         let active = device.id == model.current?.id && !model.isEditing && !model.addingDevice
+                        let status=savedStatus.state(device)
+                        let phase=model.phase(device)
+                        let badge=phase?.rawValue ?? status.rawValue
                         Button { model.select(device.id) } label: {
                             HStack(spacing:10) {
                                 Image(systemName:"display").font(.system(size:16,weight:.medium))
@@ -242,15 +265,12 @@ struct Home: View {
                                     .frame(width:24)
                                 VStack(alignment:.leading,spacing:3) {
                                     Text(device.name).font(.system(size:13,weight:active ? .semibold : .medium)).lineLimit(1)
-                                    if let phase = model.phase(device) {
-                                        HStack(spacing:4) {
-                                            Circle().fill(phase.tint).frame(width:6,height:6)
-                                            Text(phase.rawValue).font(.caption).lineLimit(1)
-                                        }.foregroundStyle(.secondary)
-                                    } else {
-                                        Text(URL(string:device.origin)?.host ?? device.origin).font(.caption)
-                                            .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-                                    }
+                                    Text(URL(string:device.origin)?.host ?? device.origin).font(.caption)
+                                        .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                                    HStack(spacing:5) {
+                                        Circle().fill(phase?.tint ?? status.tint).frame(width:7,height:7).accessibilityHidden(true)
+                                        Text(badge).font(.system(size:11,weight:.medium)).lineLimit(1)
+                                    }.foregroundStyle(.secondary)
                                 }
                                 Spacer(minLength:0)
                                 if active { Image(systemName:"chevron.right").font(.system(size:9,weight:.bold)).foregroundStyle(.secondary) }
@@ -262,8 +282,10 @@ struct Home: View {
                                     .strokeBorder(active ? Color.accentColor.opacity(0.16) : .clear))
                                 .contentShape(Rectangle())
                         }.buttonStyle(.plain)
-                         .accessibilityLabel(device.name).accessibilityValue(active ? "Selected" : "")
+                         .accessibilityLabel(device.name)
+                         .accessibilityValue(Self.statusAccessibilityValue(badge:badge,selected:active))
                          .accessibilityAddTraits(active ? .isSelected : [])
+                         .help(phase != nil ? badge : status.explanation)
                     }
                 }.padding(.horizontal,9).padding(.vertical,10)
             }
@@ -273,6 +295,10 @@ struct Home: View {
                     .frame(maxWidth:.infinity,alignment:.leading).padding(.vertical,6)
             }.buttonStyle(.plain).padding(.horizontal,19).frame(height:48).help("Discover or manually add a TailRemote computer")
         }.frame(width:width).background(Color(nsColor:.controlBackgroundColor).opacity(scheme == .dark ? 0.42 : 0.58))
+    }
+
+    static func statusAccessibilityValue(badge:String,selected:Bool)->String {
+        selected ? "Selected, "+badge : badge
     }
 
     func hostCap(_ device:Device) -> Int {
@@ -308,7 +334,7 @@ struct Home: View {
                     Text("·  \(info.platform.title)").font(.callout).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button { model.refresh() } label: { Label("Refresh",systemImage:"arrow.clockwise").font(.caption) }
+                Button { model.refresh();savedStatus.refresh() } label: { Label("Refresh",systemImage:"arrow.clockwise").font(.caption) }
                     .buttonStyle(.plain).foregroundStyle(.secondary).help("Refresh device status and displays")
             }.padding(.top,3)
             }.modifier(DeviceIdentityCard())

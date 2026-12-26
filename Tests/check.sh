@@ -14,6 +14,8 @@ run() {
 run fixture
 grep -q 'Update policy:' "$scratch/fixture"
 grep -q 'PASS native Displays toolbar/popover' "$scratch/fixture"
+grep -q 'PASS saved-device sidebar:' "$scratch/fixture"
+grep -q 'PASS actual saved-host metadata transport:' "$scratch/fixture"
 grep -q 'PASS native discovery picker state' "$scratch/fixture"
 grep -q 'PASS native receiver ICE route policy:' "$scratch/fixture"
 grep -q 'PASS offline:' "$scratch/fixture"

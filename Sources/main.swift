@@ -46,6 +46,20 @@ import SwiftUI
         sessionChrome.isHidden = visible
         win.title = caption
         if !visible { win.makeFirstResponder(screen) }
+        updateSavedStatusVisibility()
+    }
+    // Only the foreground key Devices hub can initiate the bounded status
+    // poll. Remote windows, minimized/hidden hubs, fixtures and app inactivity
+    // must not issue background probes or affect live remote sessions.
+    static func savedStatusVisible(isHub:Bool,normal:Bool,visible:Bool,key:Bool,foreground:Bool,
+                                   minimized:Bool,occluded:Bool,welcome:Bool,terminating:Bool)->Bool {
+        isHub && normal && visible && key && foreground && !minimized && !occluded && welcome && !terminating
+    }
+    func updateSavedStatusVisibility() {
+        let eligible=Self.savedStatusVisible(isHub:!isChildSession,normal:multiEnabled,
+            visible:win.isVisible,key:win.isKeyWindow,foreground:NSApp.isActive,minimized:win.isMiniaturized,
+            occluded:!win.occlusionState.contains(.visible),welcome:!welcome.isHidden,terminating:terminating)
+        dashboard.savedStatus.setVisible(eligible)
     }
     lazy var testSuite = "local.tailremote.test." + (args.compactMap { UUID(uuidString:$0) }.first ?? UUID()).uuidString
     lazy var preferences = args.contains("--multi-proof") || args.contains("--fixture") || args.contains("--setup-test") ? UserDefaults(suiteName:testSuite)! : UserDefaults.standard
@@ -243,6 +257,7 @@ import SwiftUI
         }
         updateMediaToolbarDensity()
         win.contentView?.layoutSubtreeIfNeeded()
+        updateSavedStatusVisibility()
     }
     func runExistingFixtures() {
         if let index = args.firstIndex(of:"--transfer-live-fixture"), index + 1 < args.count {
@@ -285,6 +300,14 @@ import SwiftUI
                 NSApp.terminate(nil)
                 return
             }
+            if let index=args.firstIndex(of:"--saved-status-proof"),index+1<args.count {
+                Task {
+                    do {try await savedStatusProof(folder:URL(fileURLWithPath:args[index+1],isDirectory:true))}
+                    catch {print("Saved status proof failed",error);exit(1)}
+                    NSApp.terminate(nil)
+                }
+                return
+            }
             if let index=args.firstIndex(of:"--discovery-proof"),index+1<args.count {
                 Task {
                     do {try await discoveryProof(folder:URL(fileURLWithPath:args[index+1],isDirectory:true))}
@@ -299,7 +322,7 @@ import SwiftUI
             testPermissionFallback()
             testPermissionGuide()
             transferFixture()
-            Task { await displayControlsFixture(); await transferHTTPFixture(); try! await testMediaOptions(); try! await multiFixture(proofs:false); NSApp.terminate(nil) }
+            Task { await savedStatusFixture(); await displayControlsFixture(); await transferHTTPFixture(); try! await testMediaOptions(); try! await multiFixture(proofs:false); NSApp.terminate(nil) }
             return
         }
         if smoke {
@@ -378,25 +401,30 @@ import SwiftUI
     func windowWillBeginSheet(_ notification:Notification) { disarm() }
     func windowDidEndSheet(_ notification:Notification) { refreshTransferButton() }
     func windowDidResize(_ notification:Notification) { updateMediaToolbarDensity() }
-    func windowDidResignKey(_ notification: Notification) { disarm() }
-    func windowDidBecomeKey(_ notification:Notification) { coordinator.releaseOthers(except:self) }
-    func applicationDidResignActive(_ notification: Notification) { coordinator.releaseOthers(except:nil) }
+    func windowDidResignKey(_ notification: Notification) { disarm();dashboard.savedStatus.setVisible(false) }
+    func windowDidBecomeKey(_ notification:Notification) { coordinator.releaseOthers(except:self);updateSavedStatusVisibility() }
+    func windowDidChangeOcclusionState(_ notification:Notification) {updateSavedStatusVisibility()}
+    func windowWillMiniaturize(_ notification:Notification) {dashboard.savedStatus.setVisible(false)}
+    func windowDidDeminiaturize(_ notification:Notification) {updateSavedStatusVisibility()}
+    func applicationDidBecomeActive(_ notification:Notification) {updateSavedStatusVisibility()}
+    func applicationDidResignActive(_ notification: Notification) { coordinator.releaseOthers(except:nil);dashboard.savedStatus.setVisible(false) }
     func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool) -> Bool {
         showDevices()
         return true
     }
     func windowShouldClose(_ sender:NSWindow) -> Bool {
         if isChildSession { closeChild(); return false }
-        if multiEnabled, !children.isEmpty { disarm(); win.orderOut(nil); return false }
+        if multiEnabled, !children.isEmpty { disarm(); dashboard.savedStatus.setVisible(false);win.orderOut(nil); return false }
         return true
     }
-    func windowWillClose(_ notification:Notification) { if !isChildSession { NSApp.terminate(nil) } }
+    func windowWillClose(_ notification:Notification) {dashboard.savedStatus.setVisible(false);if !isChildSession {NSApp.terminate(nil)} }
     func applicationShouldTerminate(_ sender:NSApplication) -> NSApplication.TerminateReply {
         if terminating { return .terminateLater }
         terminating = true
         let clients = [self] + Array(children.values)
         for client in clients {
             client.terminating = true
+            client.dashboard.savedStatus.setVisible(false)
             client.disarm()
             client.closeTabPermissionGuide()
             client.cancelTransferOnDisconnect()
